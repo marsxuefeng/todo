@@ -1,0 +1,390 @@
+use crate::models::{AppState, Filter, ViewMode};
+use crate::storage::JsonStore;
+use crate::ui::theme::*;
+use ratatui::{
+    backend::CrosstermBackend,
+    layout::{Constraint, Direction, Layout, Margin, Rect},
+    style::{Modifier, Stylize},
+    text::{Line, Span},
+    widgets::{Block, Borders, List, ListItem, Paragraph},
+    Frame, Terminal,
+};
+use std::io;
+use std::time::Duration;
+use crossterm::event::{Event, KeyEvent, KeyCode, KeyModifiers};
+
+pub struct TuiApp {
+    state: AppState,
+    store: JsonStore,
+    input_buffer: String,
+    message: Option<String>,
+}
+
+impl TuiApp {
+    pub fn new(store: JsonStore) -> io::Result<Self> {
+        let mut state = AppState::new();
+
+        // Load existing todos
+        if let Ok(todos) = store.load() {
+            state.todos = todos;
+            if let Some(max_id) = state.todos.iter().map(|t| t.id).max() {
+                state.next_id = max_id + 1;
+            }
+        }
+
+        Ok(Self {
+            state,
+            store,
+            input_buffer: String::new(),
+            message: None,
+        })
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        self.store
+            .save(&self.state.todos)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
+    }
+
+    fn render_list_panel(&self, frame: &mut Frame, area: Rect) {
+        let filtered = self.state.filtered_todos();
+
+        let items: Vec<ListItem> = filtered
+            .iter()
+            .enumerate()
+            .map(|(i, todo)| {
+                let status = if todo.completed { "✓" } else { " " };
+                let title = if todo.completed {
+                    format!("{} {}", status, todo.title)
+                } else {
+                    format!("[{}] {}", todo.id, todo.title)
+                };
+
+                let mut item = ListItem::new(title);
+                if i == self.state.selected_index {
+                    item = item.bg(SELECTION);
+                }
+                if todo.completed {
+                    item = item.fg(MUTED).add_modifier(Modifier::CROSSED_OUT);
+                }
+                item
+            })
+            .collect();
+
+        let list = List::new(items)
+            .block(Block::default().borders(Borders::ALL).border_style(
+                ratatui::style::Style::default().fg(BORDER),
+            ))
+            .style(theme());
+
+        frame.render_widget(list, area);
+    }
+
+    fn render_detail_panel(&self, frame: &mut Frame, area: Rect) {
+        let inner = area.inner(Margin::new(1, 1));
+
+        if let Some(todo) = self.state.selected_todo() {
+            let mut lines = vec![
+                Line::from(vec!["DETAIL".bold()]),
+                Line::from(""),
+                Line::from(vec!["ID: ".bold(), Span::raw(todo.id.to_string())]),
+                Line::from(vec!["Title: ".bold(), Span::raw(&todo.title)]),
+                Line::from(vec!["Status: ".bold()]),
+            ];
+
+            let status_text = if todo.completed {
+                Span::styled("Completed", theme().fg(COMPLETED))
+            } else {
+                Span::raw("Active")
+            };
+            lines.push(Line::from(status_text));
+            lines.push(Line::from(vec!["Tags: ".bold(), Span::raw(todo.tags.join(", "))]));
+            lines.push(Line::from(vec!["Created: ".bold(),
+                Span::raw(todo.created_at.format("%Y-%m-%d %H:%M").to_string())]));
+            lines.push(Line::from(vec!["Updated: ".bold(),
+                Span::raw(todo.updated_at.format("%Y-%m-%d %H:%M").to_string())]));
+
+            let detail = Paragraph::new(lines).style(theme());
+            frame.render_widget(detail, inner);
+        } else {
+            let empty = Paragraph::new("No todo selected").style(theme().fg(MUTED));
+            frame.render_widget(empty, inner);
+        }
+
+        // Render border
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(ratatui::style::Style::default().fg(BORDER));
+        frame.render_widget(block, area);
+    }
+
+    fn render_status_bar(&self, frame: &mut Frame, area: Rect) {
+        let filtered = self.state.filtered_todos();
+        let status = format!(
+            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  n:new  /:🔍  q:quit",
+            self.state.filter.display_name(),
+            self.state.selected_index + 1,
+            filtered.len()
+        );
+        let bar = Paragraph::new(status).style(theme().fg(MUTED));
+        frame.render_widget(bar, area);
+    }
+
+    fn render_search_input(&self, frame: &mut Frame, area: Rect) {
+        let input = Paragraph::new(format!("/{}", self.input_buffer))
+            .style(theme())
+            .block(Block::default().borders(Borders::ALL).title("Search"));
+        frame.render_widget(input, area);
+    }
+
+    fn render_new_todo_input(&self, frame: &mut Frame, area: Rect) {
+        let input = Paragraph::new(format!("New: {}", self.input_buffer))
+            .style(theme())
+            .block(Block::default().borders(Borders::ALL).title("New Todo (Enter to save, Esc to cancel)"));
+        frame.render_widget(input, area);
+    }
+
+    fn render_help(&self, frame: &mut Frame, area: Rect) {
+        let help_text = r#"
+HELP
+====
+j/k or ↑/↓ : Move selection
+g           : Jump to top
+G           : Jump to bottom
+x           : Toggle completion
+n           : New todo
+e           : Edit selected
+d           : Delete selected
+/           : Search
+t           : Filter by tag
+a           : Filter: All
+c           : Filter: Completed
+o           : Filter: Active
+?           : Toggle help
+Esc         : Clear/Back
+q           : Quit
+"#;
+
+        let help = Paragraph::new(help_text.trim())
+            .style(theme())
+            .block(Block::default().borders(Borders::ALL).title("Help (Esc to close)"));
+
+        // Center the help window
+        let width = std::cmp::min(40, area.width - 4);
+        let height = std::cmp::min(20, area.height - 4);
+        let left = (area.width - width) / 2;
+        let top = (area.height - height) / 2;
+        let help_area = Rect::new(area.x + left, area.y + top, width, height);
+
+        frame.render_widget(help, help_area);
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) -> bool {
+        match (&key, &self.state.view) {
+            // List mode keys
+            (KeyEvent { code: KeyCode::Char('q'), modifiers: KeyModifiers::NONE, .. }, ViewMode::List) => return true,
+            (KeyEvent { code: KeyCode::Char('j'), .. }, ViewMode::List)
+            | (KeyEvent { code: KeyCode::Down, .. }, ViewMode::List) => self.state.move_down(),
+            (KeyEvent { code: KeyCode::Char('k'), .. }, ViewMode::List)
+            | (KeyEvent { code: KeyCode::Up, .. }, ViewMode::List) => self.state.move_up(),
+            (KeyEvent { code: KeyCode::Char('g'), .. }, ViewMode::List) => self.state.move_to_top(),
+            (KeyEvent { code: KeyCode::Char('G'), .. }, ViewMode::List) => self.state.move_to_bottom(),
+            (KeyEvent { code: KeyCode::Char('x'), .. }, ViewMode::List) => {
+                if let Some(todo) = self.state.selected_todo_mut() {
+                    todo.toggle();
+                    self.message = Some(if todo.completed {
+                        "Todo marked as completed".to_string()
+                    } else {
+                        "Todo marked as active".to_string()
+                    });
+                }
+            }
+            (KeyEvent { code: KeyCode::Char('n'), .. }, ViewMode::List) => {
+                self.state.view = ViewMode::NewTodo;
+                self.input_buffer.clear();
+            }
+            (KeyEvent { code: KeyCode::Char('d'), .. }, ViewMode::List) => {
+                if self.state.delete_todo() {
+                    self.message = Some("Todo deleted".to_string());
+                }
+            }
+            (KeyEvent { code: KeyCode::Char('/'), .. }, ViewMode::List) => {
+                self.state.view = ViewMode::Search;
+                self.input_buffer.clear();
+            }
+            (KeyEvent { code: KeyCode::Char('a'), .. }, ViewMode::List) => {
+                self.state.set_filter(Filter::All);
+            }
+            (KeyEvent { code: KeyCode::Char('c'), .. }, ViewMode::List) => {
+                self.state.set_filter(Filter::Completed);
+            }
+            (KeyEvent { code: KeyCode::Char('o'), .. }, ViewMode::List) => {
+                self.state.set_filter(Filter::Active);
+            }
+            (KeyEvent { code: KeyCode::Char('t'), .. }, ViewMode::List) => {
+                self.message = Some("Use / to search by tag".to_string());
+            }
+            (KeyEvent { code: KeyCode::Char('?'), .. }, ViewMode::List) => {
+                self.state.view = ViewMode::Help;
+            }
+
+            // Search mode keys
+            (KeyEvent { code: KeyCode::Char(c), .. }, ViewMode::Search) => {
+                self.input_buffer.push(*c);
+            }
+            (KeyEvent { code: KeyCode::Backspace, .. }, ViewMode::Search) => {
+                self.input_buffer.pop();
+            }
+            (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::Search) => {
+                if !self.input_buffer.is_empty() {
+                    self.state.set_filter(Filter::Search(self.input_buffer.clone()));
+                } else {
+                    self.state.clear_filter();
+                }
+            }
+            (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::Search) => {
+                self.state.clear_filter();
+                self.input_buffer.clear();
+            }
+
+            // New todo mode keys
+            (KeyEvent { code: KeyCode::Char(c), .. }, ViewMode::NewTodo) => {
+                self.input_buffer.push(*c);
+            }
+            (KeyEvent { code: KeyCode::Backspace, .. }, ViewMode::NewTodo) => {
+                self.input_buffer.pop();
+            }
+            (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::NewTodo) => {
+                if !self.input_buffer.trim().is_empty() {
+                    let input = self.input_buffer.trim();
+                    let (title, tags) = parse_input_with_tags(input);
+                    self.state.add_todo(title, tags);
+                    self.message = Some("Todo added".to_string());
+                }
+                self.state.view = ViewMode::List;
+                self.input_buffer.clear();
+            }
+            (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::NewTodo) => {
+                self.state.view = ViewMode::List;
+                self.input_buffer.clear();
+            }
+
+            // Help mode
+            (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::Help) => {
+                self.state.view = ViewMode::List;
+            }
+
+            // Global Escape
+            (KeyEvent { code: KeyCode::Esc, .. }, _) => {
+                self.state.view = ViewMode::List;
+                self.state.clear_filter();
+                self.input_buffer.clear();
+            }
+
+            _ => {}
+        }
+        false
+    }
+
+    pub fn run(mut self) -> io::Result<()> {
+        let backend = CrosstermBackend::new(io::stdout());
+        let mut terminal = Terminal::new(backend)?;
+
+        terminal.clear()?;
+
+        loop {
+            // Auto-save on state change
+            if let Err(e) = self.save() {
+                self.message = Some(format!("Save error: {}", e));
+            }
+
+            terminal.draw(|f| {
+                let chunks = Layout::default()
+                    .direction(Direction::Vertical)
+                    .constraints([
+                        Constraint::Length(1),
+                        Constraint::Min(0),
+                        Constraint::Length(1),
+                    ])
+                    .split(f.area());
+
+                // Header
+                let header = Paragraph::new("TODO").bold().style(theme());
+                f.render_widget(header, chunks[0]);
+
+                // Main content
+                match self.state.view {
+                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo => {
+                        let main_chunks = Layout::default()
+                            .direction(Direction::Horizontal)
+                            .constraints([
+                                Constraint::Percentage(40),
+                                Constraint::Percentage(60),
+                            ])
+                            .split(chunks[1]);
+                        self.render_list_panel(f, main_chunks[0]);
+                        self.render_detail_panel(f, main_chunks[1]);
+                    }
+                    ViewMode::Edit(_) | ViewMode::Help => {
+                        let main_chunks = Layout::default()
+                            .direction(Direction::Horizontal)
+                            .constraints([
+                                Constraint::Percentage(40),
+                                Constraint::Percentage(60),
+                            ])
+                            .split(chunks[1]);
+                        self.render_list_panel(f, main_chunks[0]);
+                        self.render_detail_panel(f, main_chunks[1]);
+                    }
+                }
+
+                // Overlays
+                if matches!(self.state.view, ViewMode::Search) {
+                    let search_area = Rect::new(chunks[1].x + 5, chunks[1].y, 30, 3);
+                    self.render_search_input(f, search_area);
+                }
+                if matches!(self.state.view, ViewMode::NewTodo) {
+                    let input_area = Rect::new(chunks[1].x + 5, chunks[1].y, 50, 3);
+                    self.render_new_todo_input(f, input_area);
+                }
+                if matches!(self.state.view, ViewMode::Help) {
+                    self.render_help(f, chunks[1]);
+                }
+
+                self.render_status_bar(f, chunks[2]);
+            })?;
+
+            // Read input
+            if crossterm::event::poll(Duration::from_millis(50)).unwrap_or(false) {
+                if let Ok(Event::Key(key)) = crossterm::event::read() {
+                    if self.handle_key(key) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
+fn parse_input_with_tags(input: &str) -> (String, Vec<String>) {
+    let mut tags = Vec::new();
+    let mut title_parts = Vec::new();
+
+    for word in input.split_whitespace() {
+        if word.starts_with('#') && word.len() > 1 {
+            tags.push(word[1..].to_string());
+        } else {
+            title_parts.push(word);
+        }
+    }
+
+    (title_parts.join(" "), tags)
+}
+
+pub fn run_tui() -> io::Result<()> {
+    let store = JsonStore::new();
+    let app = TuiApp::new(store)?;
+    app.run()
+}
