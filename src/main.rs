@@ -71,7 +71,7 @@ fn main() {
                 }
             };
 
-            let mut next_id = todos.iter().map(|t| t.id).max().unwrap_or(0) + 1;
+            let next_id = todos.iter().map(|t| t.id).max().unwrap_or(0) + 1;
 
             // Parse title and tags
             let mut tags = Vec::new();

@@ -1,0 +1,35 @@
+{
+  "date": "2026-04-04",
+  "window": "7d",
+  "metrics": {
+    "commits": 2,
+    "contributors": 1,
+    "prs_merged": 0,
+    "insertions": 2746,
+    "deletions": 2,
+    "net_loc": 2744,
+    "test_loc": 0,
+    "test_ratio": 0,
+    "active_days": 1,
+    "sessions": 2,
+    "deep_sessions": 0,
+    "avg_session_minutes": 50,
+    "loc_per_session_hour": 1650,
+    "feat_pct": 1.0,
+    "fix_pct": 0,
+    "peak_hour": 14,
+    "ai_assisted_commits": 0
+  },
+  "authors": {
+    "maxuefengdev": {
+      "commits": 2,
+      "insertions": 2746,
+      "deletions": 2,
+      "test_ratio": 0,
+      "top_area": "src/"
+    }
+  },
+  "version_range": ["0.1.0.0"],
+  "streak_days": 1,
+  "tweetable": "Week of Apr 4: 2 commits (1 contributor), 2.7k LOC, 0 tests, no PRs | Streak: 1d"
+}

@@ -1,5 +1,5 @@
 use crate::config::get_data_dir;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::models::Todo;
 use std::fs;
 use std::io::Write;

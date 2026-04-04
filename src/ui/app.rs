@@ -12,6 +12,7 @@ use ratatui::{
 use std::io;
 use std::time::Duration;
 use crossterm::event::{Event, KeyEvent, KeyCode, KeyModifiers};
+use crossterm::terminal;
 
 pub struct TuiApp {
     state: AppState,
@@ -287,8 +288,21 @@ q           : Quit
     }
 
     pub fn run(mut self) -> io::Result<()> {
+        // Enable raw mode for proper terminal input handling
+        terminal::enable_raw_mode().map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+
         let backend = CrosstermBackend::new(io::stdout());
         let mut terminal = Terminal::new(backend)?;
+
+        // Ensure we restore terminal state on exit
+        struct Cleanup;
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = terminal::disable_raw_mode();
+                let _ = crossterm::execute!(io::stdout(), crossterm::cursor::Show);
+            }
+        }
+        let _cleanup = Cleanup;
 
         terminal.clear()?;
 

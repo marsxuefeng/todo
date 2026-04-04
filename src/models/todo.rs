@@ -45,11 +45,6 @@ impl Todo {
         self.tags.retain(|t| t != tag);
         self.updated_at = Utc::now();
     }
-
-    pub fn update_title(&mut self, title: String) {
-        self.title = title;
-        self.updated_at = Utc::now();
-    }
 }
 
 #[cfg(test)]
