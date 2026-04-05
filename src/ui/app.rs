@@ -6,13 +6,14 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Margin, Rect},
     style::{Modifier, Stylize, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, Paragraph},
+    widgets::{Block, Borders, Clear, List, ListItem, Paragraph},
     Frame, Terminal,
 };
 use std::io;
 use std::time::Duration;
 use crossterm::event::{Event, KeyEvent, KeyCode, KeyModifiers};
 use crossterm::terminal;
+use crossterm::cursor;
 
 pub struct TuiApp {
     state: AppState,
@@ -169,27 +170,74 @@ impl TuiApp {
     }
 
     fn render_search_input(&self, frame: &mut Frame, area: Rect) {
-        let input = Paragraph::new(format!("/{}", self.input_buffer))
+        // Clear the area first to ensure opaque background
+        frame.render_widget(Clear, area);
+
+        let content = vec![Line::from(format!("/{}", self.input_buffer))];
+        let input = Paragraph::new(content)
             .style(theme())
-            .block(Block::default().borders(Borders::ALL).title("Search"));
+            .block(Block::default()
+                .borders(Borders::ALL)
+                .title("Search")
+                .border_style(Style::default().fg(BORDER).bg(BACKGROUND))
+                .bg(BACKGROUND));
         frame.render_widget(input, area);
     }
 
     fn render_new_todo_input(&self, frame: &mut Frame, area: Rect) {
-        let input = Paragraph::new(format!("New: {}", self.input_buffer))
+        // Clear the area first to ensure opaque background
+        frame.render_widget(Clear, area);
+
+        let content = if self.input_buffer.is_empty() {
+            vec![Line::from(vec![
+                Span::raw("New: "),
+                Span::styled("type here...", Style::default().fg(MUTED)),
+            ])]
+        } else {
+            vec![Line::from(vec![
+                Span::raw("New: "),
+                Span::raw(self.input_buffer.as_str()),
+            ])]
+        };
+        let input = Paragraph::new(content)
             .style(theme())
-            .block(Block::default().borders(Borders::ALL).title("New Todo (Enter to save, Esc to cancel)"));
+            .block(Block::default()
+                .borders(Borders::ALL)
+                .title("New Todo (Enter to save, Esc to cancel)")
+                .border_style(Style::default().fg(BORDER).bg(BACKGROUND))
+                .bg(BACKGROUND));
         frame.render_widget(input, area);
     }
 
     fn render_edit_input(&self, frame: &mut Frame, area: Rect) {
-        let input = Paragraph::new(format!("Edit: {}", self.input_buffer))
+        // Clear the area first to ensure opaque background
+        frame.render_widget(Clear, area);
+
+        let content = if self.input_buffer.is_empty() {
+            vec![Line::from(vec![
+                Span::raw("Edit: "),
+                Span::styled("type here...", Style::default().fg(MUTED)),
+            ])]
+        } else {
+            vec![Line::from(vec![
+                Span::raw("Edit: "),
+                Span::raw(self.input_buffer.as_str()),
+            ])]
+        };
+        let input = Paragraph::new(content)
             .style(theme())
-            .block(Block::default().borders(Borders::ALL).title("Edit Todo (Enter to save, Esc to cancel)"));
+            .block(Block::default()
+                .borders(Borders::ALL)
+                .title("Edit Todo (Enter to save, Esc to cancel)")
+                .border_style(Style::default().fg(BORDER).bg(BACKGROUND))
+                .bg(BACKGROUND));
         frame.render_widget(input, area);
     }
 
     fn render_delete_confirm(&self, frame: &mut Frame, area: Rect) {
+        // Clear the area first to ensure opaque background
+        frame.render_widget(Clear, area);
+
         let title = self.state.selected_todo()
             .map(|t| {
                 if t.title.len() > 30 {
@@ -200,10 +248,14 @@ impl TuiApp {
             })
             .unwrap_or_else(|| "this todo".to_string());
 
-        let confirm_text = format!("Delete '{}'? (y/n)", title);
+        let confirm_text = format!("Delete '{}'? (y/Enter=n)", title);
         let input = Paragraph::new(confirm_text)
             .style(theme().fg(WARNING))
-            .block(Block::default().borders(Borders::ALL).title("Confirm Delete"));
+            .block(Block::default()
+                .borders(Borders::ALL)
+                .title("Confirm Delete")
+                .border_style(Style::default().fg(WARNING).bg(BACKGROUND))
+                .bg(BACKGROUND));
         frame.render_widget(input, area);
     }
 
@@ -230,10 +282,6 @@ Esc         : Clear/Back
 q           : Quit
 "#;
 
-        let help = Paragraph::new(help_text.trim())
-            .style(theme())
-            .block(Block::default().borders(Borders::ALL).title("Help (Esc to close)"));
-
         // Center the help window
         let width = std::cmp::min(40, area.width - 4);
         let height = std::cmp::min(20, area.height - 4);
@@ -241,19 +289,50 @@ q           : Quit
         let top = (area.height - height) / 2;
         let help_area = Rect::new(area.x + left, area.y + top, width, height);
 
+        // Clear the area first to ensure opaque background
+        frame.render_widget(Clear, help_area);
+
+        let help = Paragraph::new(help_text.trim())
+            .style(theme())
+            .block(Block::default().borders(Borders::ALL).title("Help (Esc to close)").bg(BACKGROUND));
+
         frame.render_widget(help, help_area);
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> bool {
         match (&key, &self.state.view) {
             // List mode keys
-            (KeyEvent { code: KeyCode::Char('q'), modifiers: KeyModifiers::NONE, .. }, ViewMode::List) => return true,
+            (KeyEvent { code: KeyCode::Char('q'), modifiers: KeyModifiers::NONE, .. }, ViewMode::List) => {
+                self.save().ok();
+                return true;
+            }
             (KeyEvent { code: KeyCode::Char('j'), .. }, ViewMode::List)
-            | (KeyEvent { code: KeyCode::Down, .. }, ViewMode::List) => self.state.move_down(),
+            | (KeyEvent { code: KeyCode::Down, .. }, ViewMode::List) => {
+                let count = self.state.filtered_todos().len();
+                if count == 0 {
+                    // No items, stay at 0
+                } else if self.state.selected_index >= count - 1 {
+                    self.state.selected_index = 0; // Wrap to top
+                } else {
+                    self.state.selected_index += 1;
+                }
+            }
             (KeyEvent { code: KeyCode::Char('k'), .. }, ViewMode::List)
-            | (KeyEvent { code: KeyCode::Up, .. }, ViewMode::List) => self.state.move_up(),
-            (KeyEvent { code: KeyCode::Char('g'), .. }, ViewMode::List) => self.state.move_to_top(),
-            (KeyEvent { code: KeyCode::Char('G'), .. }, ViewMode::List) => self.state.move_to_bottom(),
+            | (KeyEvent { code: KeyCode::Up, .. }, ViewMode::List) => {
+                let count = self.state.filtered_todos().len();
+                if count == 0 {
+                    // No items, stay at 0
+                } else if self.state.selected_index == 0 {
+                    self.state.selected_index = count - 1; // Wrap to bottom
+                } else {
+                    self.state.selected_index -= 1;
+                }
+            }
+            (KeyEvent { code: KeyCode::Char('g'), modifiers: KeyModifiers::NONE, .. }, ViewMode::List) => {
+                // First g pressed, wait for second g to confirm (vim gg)
+                self.state.view = ViewMode::PendingG;
+            }
+            (KeyEvent { code: KeyCode::Char('G'), modifiers: KeyModifiers::SHIFT, .. }, ViewMode::List) => self.state.move_to_bottom(),
             (KeyEvent { code: KeyCode::Char('x'), .. }, ViewMode::List) => {
                 if let Some(todo) = self.state.selected_todo_mut() {
                     todo.toggle();
@@ -262,6 +341,10 @@ q           : Quit
                     } else {
                         "Todo marked as active".to_string()
                     });
+                    // Save after toggle
+                    if let Err(e) = self.save() {
+                        self.message = Some(format!("Save error: {}", e));
+                    }
                 }
             }
             (KeyEvent { code: KeyCode::Char('n'), .. }, ViewMode::List) => {
@@ -359,7 +442,13 @@ q           : Quit
             (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::Edit(_)) => {
                 if !self.input_buffer.trim().is_empty() {
                     if let Some(todo) = self.state.selected_todo_mut() {
-                        todo.title = self.input_buffer.clone();
+                        let input = self.input_buffer.trim();
+                        let (title, tags, priority) = parse_input_with_tags(input);
+                        todo.title = title;
+                        todo.tags = tags;
+                        if let Some(p) = priority {
+                            todo.priority = p;
+                        }
                         todo.updated_at = chrono::Utc::now();
                         self.message = Some("Todo updated".to_string());
                     }
@@ -373,9 +462,14 @@ q           : Quit
             }
 
             // Delete confirm mode keys
-            (KeyEvent { code: KeyCode::Char('y'), .. }, ViewMode::DeleteConfirm) => {
+            (KeyEvent { code: KeyCode::Char('y'), .. }, ViewMode::DeleteConfirm)
+            | (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::DeleteConfirm) => {
                 if self.state.delete_todo() {
                     self.message = Some("Todo deleted".to_string());
+                    // Save after delete
+                    if let Err(e) = self.save() {
+                        self.message = Some(format!("Save error: {}", e));
+                    }
                 }
                 self.state.view = ViewMode::List;
             }
@@ -385,6 +479,15 @@ q           : Quit
 
             // Help mode
             (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::Help) => {
+                self.state.view = ViewMode::List;
+            }
+
+            // PendingG: waiting for second 'g' (vim gg)
+            (KeyEvent { code: KeyCode::Char('g'), modifiers: KeyModifiers::NONE, .. }, ViewMode::PendingG) => {
+                self.state.move_to_top();
+                self.state.view = ViewMode::List;
+            }
+            (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::PendingG) => {
                 self.state.view = ViewMode::List;
             }
 
@@ -411,8 +514,9 @@ q           : Quit
         struct Cleanup;
         impl Drop for Cleanup {
             fn drop(&mut self) {
+                // Show cursor and move to beginning
+                let _ = crossterm::execute!(io::stdout(), cursor::Show, cursor::MoveTo(0, 0));
                 let _ = terminal::disable_raw_mode();
-                let _ = crossterm::execute!(io::stdout(), crossterm::cursor::Show);
             }
         }
         let _cleanup = Cleanup;
@@ -441,7 +545,7 @@ q           : Quit
 
                 // Main content
                 match self.state.view {
-                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_) | ViewMode::DeleteConfirm => {
+                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_) | ViewMode::DeleteConfirm | ViewMode::PendingG => {
                         let main_chunks = Layout::default()
                             .direction(Direction::Horizontal)
                             .constraints([
@@ -465,25 +569,63 @@ q           : Quit
                     }
                 }
 
-                // Overlays
+                // Overlays - use centered layout for better visibility
+                let overlay_height = 5; // Taller to fully cover underlying content
                 if matches!(self.state.view, ViewMode::Search) {
-                    let search_area = Rect::new(chunks[1].x + 5, chunks[1].y, 30, 3);
+                    let search_area = Rect::new(
+                        chunks[1].x + 1,
+                        chunks[1].y + 1,
+                        chunks[1].width - 2,
+                        overlay_height,
+                    );
                     self.render_search_input(f, search_area);
                 }
                 if matches!(self.state.view, ViewMode::NewTodo) {
-                    let input_area = Rect::new(chunks[1].x + 5, chunks[1].y, 50, 3);
+                    let input_area = Rect::new(
+                        chunks[1].x + 1,
+                        chunks[1].y + 1,
+                        chunks[1].width - 2,
+                        overlay_height,
+                    );
                     self.render_new_todo_input(f, input_area);
                 }
                 if matches!(self.state.view, ViewMode::Edit(_)) {
-                    let input_area = Rect::new(chunks[1].x + 5, chunks[1].y, 50, 3);
+                    let input_area = Rect::new(
+                        chunks[1].x + 1,
+                        chunks[1].y + 1,
+                        chunks[1].width - 2,
+                        overlay_height,
+                    );
                     self.render_edit_input(f, input_area);
                 }
                 if matches!(self.state.view, ViewMode::DeleteConfirm) {
-                    let confirm_area = Rect::new(chunks[1].x + 5, chunks[1].y, 50, 3);
+                    let confirm_area = Rect::new(
+                        chunks[1].x + 1,
+                        chunks[1].y + 1,
+                        chunks[1].width - 2,
+                        3,
+                    );
                     self.render_delete_confirm(f, confirm_area);
                 }
                 if matches!(self.state.view, ViewMode::Help) {
                     self.render_help(f, chunks[1]);
+                }
+
+                // Render cursor for input modes
+                let cursor_enabled = matches!(self.state.view, ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_));
+                if cursor_enabled {
+                    let (cursor_x, cursor_y) = match self.state.view {
+                        // Input box is at (chunks[1].x + 1, chunks[1].y + 1)
+                        // Block has border, so inner content starts at x+1, y+1 inside the box
+                        // "/" at x+2 in content = x+2 in box = x+3 absolute
+                        ViewMode::Search => (chunks[1].x + 3 + self.input_buffer.len() as u16, chunks[1].y + 2),
+                        // "New: " starts at x+2 in content = x+3 in box = x+4 absolute
+                        ViewMode::NewTodo => (chunks[1].x + 7 + self.input_buffer.len() as u16, chunks[1].y + 2),
+                        // "Edit: " starts at x+2 in content = x+3 in box = x+4 absolute
+                        ViewMode::Edit(_) => (chunks[1].x + 8 + self.input_buffer.len() as u16, chunks[1].y + 2),
+                        _ => (0, 0),
+                    };
+                    f.set_cursor_position((cursor_x, cursor_y));
                 }
 
                 self.render_status_bar(f, chunks[2]);

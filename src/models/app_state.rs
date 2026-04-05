@@ -43,6 +43,7 @@ pub enum ViewMode {
     Help,
     NewTodo,
     DeleteConfirm,
+    PendingG,  // Waiting for second 'g' in gg (vim-style)
 }
 
 #[derive(Debug)]
