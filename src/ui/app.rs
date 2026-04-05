@@ -29,12 +29,18 @@ impl TuiApp {
         // Load existing todos
         match store.load() {
             Ok(todos) => {
+                let test_path = std::path::PathBuf::from("/tmp/todo_test.txt");
+                std::fs::write(&test_path, format!("Loaded {} todos\n", todos.len())).ok();
+
                 state.todos = todos;
                 if let Some(max_id) = state.todos.iter().map(|t| t.id).max() {
                     state.next_id = max_id + 1;
                 }
             }
-            Err(_) => {}
+            Err(e) => {
+                let test_path = std::path::PathBuf::from("/tmp/todo_test.txt");
+                std::fs::write(&test_path, format!("Load error: {}\n", e)).ok();
+            }
         }
 
         Ok(Self {
