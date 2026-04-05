@@ -27,10 +27,16 @@ impl TuiApp {
         let mut state = AppState::new();
 
         // Load existing todos
-        if let Ok(todos) = store.load() {
-            state.todos = todos;
-            if let Some(max_id) = state.todos.iter().map(|t| t.id).max() {
-                state.next_id = max_id + 1;
+        match store.load() {
+            Ok(todos) => {
+                eprintln!("DEBUG: Loaded {} todos", todos.len());
+                state.todos = todos;
+                if let Some(max_id) = state.todos.iter().map(|t| t.id).max() {
+                    state.next_id = max_id + 1;
+                }
+            }
+            Err(e) => {
+                eprintln!("DEBUG: Load error: {}", e);
             }
         }
 
@@ -43,9 +49,13 @@ impl TuiApp {
     }
 
     pub fn save(&self) -> io::Result<()> {
-        self.store
+        let result = self.store
             .save(&self.state.todos)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
+        if result.is_err() {
+            eprintln!("DEBUG: Save failed: {:?}", result);
+        }
+        result
     }
 
     fn render_list_panel(&self, frame: &mut Frame, area: Rect) {
