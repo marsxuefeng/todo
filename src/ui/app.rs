@@ -622,17 +622,18 @@ q           : Quit
                 // Render cursor for input modes
                 let cursor_enabled = matches!(self.state.view, ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_));
                 if cursor_enabled {
-                    // Use char count instead of byte len for Unicode support
-                    let char_count = self.input_buffer.chars().count() as u16;
+                    // Calculate display width: CJK chars take 2 columns, others take 1
+                    let display_width: u16 = self.input_buffer.chars()
+                        .map(|c| {
+                            if c.is_ascii() { 1 } else { 2 }
+                        })
+                        .sum();
                     let (cursor_x, cursor_y) = match self.state.view {
                         // Input box is at (chunks[1].x + 1, chunks[1].y + 1)
                         // Block has border, so inner content starts at x+1, y+1 inside the box
-                        // "/" at x+2 in content = x+2 in box = x+3 absolute
-                        ViewMode::Search => (chunks[1].x + 3 + char_count, chunks[1].y + 2),
-                        // "New: " starts at x+2 in content = x+3 in box = x+4 absolute
-                        ViewMode::NewTodo => (chunks[1].x + 7 + char_count, chunks[1].y + 2),
-                        // "Edit: " starts at x+2 in content = x+3 in box = x+4 absolute
-                        ViewMode::Edit(_) => (chunks[1].x + 8 + char_count, chunks[1].y + 2),
+                        ViewMode::Search => (chunks[1].x + 3 + display_width, chunks[1].y + 2),
+                        ViewMode::NewTodo => (chunks[1].x + 7 + display_width, chunks[1].y + 2),
+                        ViewMode::Edit(_) => (chunks[1].x + 8 + display_width, chunks[1].y + 2),
                         _ => (0, 0),
                     };
                     f.set_cursor_position((cursor_x, cursor_y));
