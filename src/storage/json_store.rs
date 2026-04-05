@@ -36,11 +36,17 @@ impl JsonStore {
     pub fn save(&self, todos: &[Todo]) -> Result<()> {
         let json = serde_json::to_string_pretty(todos)?;
 
+        // Ensure parent directory exists
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
         // Atomic write: write to temp file first
         let temp_path = self.path.with_extension("json.tmp");
         {
             let mut file = fs::File::create(&temp_path)?;
             file.write_all(json.as_bytes())?;
+            file.sync_all()?; // Ensure data is written to disk
         }
 
         // Rename to actual location (atomic on most filesystems)

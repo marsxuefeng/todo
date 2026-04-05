@@ -362,6 +362,9 @@ q           : Quit
             (KeyEvent { code: KeyCode::Char('p'), .. }, ViewMode::List) => {
                 self.state.cycle_priority();
                 self.message = Some("Priority updated".to_string());
+                if let Err(e) = self.save() {
+                    self.message = Some(format!("Save error: {}", e));
+                }
             }
             (KeyEvent { code: KeyCode::Char('d'), .. }, ViewMode::List) => {
                 self.state.view = ViewMode::DeleteConfirm;
@@ -423,6 +426,9 @@ q           : Quit
                     let (title, tags, priority) = parse_input_with_tags(input);
                     self.state.add_todo(title, tags, priority);
                     self.message = Some("Todo added".to_string());
+                    if let Err(e) = self.save() {
+                        self.message = Some(format!("Save error: {}", e));
+                    }
                 }
                 self.state.view = ViewMode::List;
                 self.input_buffer.clear();
@@ -451,6 +457,9 @@ q           : Quit
                         }
                         todo.updated_at = chrono::Utc::now();
                         self.message = Some("Todo updated".to_string());
+                        if let Err(e) = self.save() {
+                            self.message = Some(format!("Save error: {}", e));
+                        }
                     }
                 }
                 self.state.view = ViewMode::List;
