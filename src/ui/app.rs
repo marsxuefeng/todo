@@ -239,8 +239,10 @@ impl TuiApp {
 
         let title = self.state.selected_todo()
             .map(|t| {
-                if t.title.len() > 30 {
-                    format!("{}...", &t.title[..30])
+                // Use char_indices to safely slice Unicode strings
+                let chars: Vec<char> = t.title.chars().collect();
+                if chars.len() > 30 {
+                    chars[..30].iter().collect::<String>() + "..."
                 } else {
                     t.title.clone()
                 }
