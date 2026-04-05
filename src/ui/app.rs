@@ -46,38 +46,17 @@ impl TuiApp {
     }
 
     pub fn save(&self) -> io::Result<()> {
-        use std::io::Write;
-        let path = self.store.path.clone();
+        // Simple test: write a marker file
+        let test_path = std::path::PathBuf::from("/tmp/todo_test.txt");
+        std::fs::write(&test_path, format!("save called at {:?}, todos: {}\n",
+            std::time::SystemTime::now(), self.state.todos.len())).ok();
 
-        let log_path = std::env::temp_dir().join("todo_debug.log");
-        let mut log_file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
-            .ok();
-
-        let mut log = |msg: &str| {
-            if let Some(ref mut f) = log_file {
-                let _ = writeln!(f, "{}", msg);
-            }
-            eprintln!("{}", msg);
-        };
-
-        log(&format!("DEBUG: Saving to {:?}", path));
-
-        let result = self.store
-            .save(&self.state.todos)
+        let result = self.store.save(&self.state.todos)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
 
-        if result.is_ok() {
-            if path.exists() {
-                log(&format!("DEBUG: File exists, size: {}", std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0)));
-            } else {
-                log("DEBUG: WARNING - file does NOT exist after save!");
-            }
-        } else {
-            log("DEBUG: Save failed");
-        }
+        // Write result
+        std::fs::write(&test_path, format!("save result: {:?}\n", result)).ok();
+
         result
     }
 
