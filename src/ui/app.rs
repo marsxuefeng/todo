@@ -45,16 +45,32 @@ impl TuiApp {
     }
 
     pub fn save(&self) -> io::Result<()> {
-        let test_path = std::path::PathBuf::from("/tmp/todo_test.txt");
-        let save_path = format!("save path: {:?}, todos: {}\n", self.store.path, self.state.todos.len());
-        std::fs::write(&test_path, &save_path).ok();
+        let log_path = std::path::PathBuf::from("/tmp/todo_save.log");
+
+        // Serialize todos to check what's being saved
+        let json = serde_json::to_string_pretty(&self.state.todos).unwrap_or_default();
+        let log_msg = format!(
+            "=== Save at {:?} ===\npath: {:?}\ntodos count: {}\ncontent:\n{}\n\n",
+            std::time::SystemTime::now(),
+            self.store.path,
+            self.state.todos.len(),
+            json
+        );
+
+        // Append to log file
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+            let _ = f.write_all(log_msg.as_bytes());
+        }
 
         let result = self.store.save(&self.state.todos)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
 
-        // Write result
-        std::fs::write(&test_path, format!("{}\nsave result: {:?}\npath exists: {}",
-            save_path, result, self.store.path.exists())).ok();
+        // Append result
+        let result_msg = format!("save result: {:?}\n\n", result);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+            let _ = f.write_all(result_msg.as_bytes());
+        }
 
         result
     }
