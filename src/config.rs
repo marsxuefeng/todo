@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 pub fn get_data_dir() -> PathBuf {
-    dirs::home_dir()
+    dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join(".todo.json")
+        .join("todo")
+        .join("todos.json")
 }
 
 #[allow(dead_code)]
