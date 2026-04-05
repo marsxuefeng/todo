@@ -46,16 +46,16 @@ impl TuiApp {
     }
 
     pub fn save(&self) -> io::Result<()> {
-        // Simple test: write a marker file
         let test_path = std::path::PathBuf::from("/tmp/todo_test.txt");
-        std::fs::write(&test_path, format!("save called at {:?}, todos: {}\n",
-            std::time::SystemTime::now(), self.state.todos.len())).ok();
+        let save_path = format!("save path: {:?}, todos: {}\n", self.store.path, self.state.todos.len());
+        std::fs::write(&test_path, &save_path).ok();
 
         let result = self.store.save(&self.state.todos)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
 
         // Write result
-        std::fs::write(&test_path, format!("save result: {:?}\n", result)).ok();
+        std::fs::write(&test_path, format!("{}\nsave result: {:?}\npath exists: {}",
+            save_path, result, self.store.path.exists())).ok();
 
         result
     }
