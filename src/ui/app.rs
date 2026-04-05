@@ -29,15 +29,12 @@ impl TuiApp {
         // Load existing todos
         match store.load() {
             Ok(todos) => {
-                eprintln!("DEBUG: Loaded {} todos", todos.len());
                 state.todos = todos;
                 if let Some(max_id) = state.todos.iter().map(|t| t.id).max() {
                     state.next_id = max_id + 1;
                 }
             }
-            Err(e) => {
-                eprintln!("DEBUG: Load error: {}", e);
-            }
+            Err(_) => {}
         }
 
         Ok(Self {
@@ -49,22 +46,37 @@ impl TuiApp {
     }
 
     pub fn save(&self) -> io::Result<()> {
+        use std::io::Write;
         let path = self.store.path.clone();
-        eprintln!("DEBUG: Saving to {:?}", path);
+
+        let log_path = std::env::temp_dir().join("todo_debug.log");
+        let mut log_file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .ok();
+
+        let mut log = |msg: &str| {
+            if let Some(ref mut f) = log_file {
+                let _ = writeln!(f, "{}", msg);
+            }
+            eprintln!("{}", msg);
+        };
+
+        log(&format!("DEBUG: Saving to {:?}", path));
 
         let result = self.store
             .save(&self.state.todos)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
 
         if result.is_ok() {
-            // Verify file exists after save
             if path.exists() {
-                eprintln!("DEBUG: File exists after save, size: {}", std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+                log(&format!("DEBUG: File exists, size: {}", std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0)));
             } else {
-                eprintln!("DEBUG: WARNING - file does NOT exist after save!");
+                log("DEBUG: WARNING - file does NOT exist after save!");
             }
         } else {
-            eprintln!("DEBUG: Save failed");
+            log("DEBUG: Save failed");
         }
         result
     }
