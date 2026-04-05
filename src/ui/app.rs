@@ -49,15 +49,16 @@ impl TuiApp {
 
         // Serialize todos to check what's being saved
         let json = serde_json::to_string_pretty(&self.state.todos).unwrap_or_default();
+
+        // Direct write test - write directly to the target path
+        let direct_result = std::fs::write(&self.store.path, &json);
+
         let log_msg = format!(
-            "=== Save at {:?} ===\npath: {:?}\ntodos count: {}\ncontent:\n{}\n\n",
+            "=== Save at {:?} ===\ndirect write result: {:?}\n\n",
             std::time::SystemTime::now(),
-            self.store.path,
-            self.state.todos.len(),
-            json
+            direct_result
         );
 
-        // Append to log file
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
             let _ = f.write_all(log_msg.as_bytes());
@@ -67,7 +68,7 @@ impl TuiApp {
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
 
         // Append result
-        let result_msg = format!("save result: {:?}\n\n", result);
+        let result_msg = format!("store.save result: {:?}\n\n", result);
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
             let _ = f.write_all(result_msg.as_bytes());
         }
