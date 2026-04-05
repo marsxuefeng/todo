@@ -49,13 +49,22 @@ impl TuiApp {
     }
 
     pub fn save(&self) -> io::Result<()> {
-        eprintln!("DEBUG: Saving {} todos", self.state.todos.len());
+        let path = self.store.path.clone();
+        eprintln!("DEBUG: Saving to {:?}", path);
+
         let result = self.store
             .save(&self.state.todos)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
-        if let Err(ref e) = result {
-            eprintln!("DEBUG: Save path: {:?}", self.store.path);
-            eprintln!("DEBUG: Save failed: {:?}", e);
+
+        if result.is_ok() {
+            // Verify file exists after save
+            if path.exists() {
+                eprintln!("DEBUG: File exists after save, size: {}", std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+            } else {
+                eprintln!("DEBUG: WARNING - file does NOT exist after save!");
+            }
+        } else {
+            eprintln!("DEBUG: Save failed");
         }
         result
     }
