@@ -367,8 +367,9 @@ q           : Quit
                     self.message = Some(format!("Save error: {}", e));
                 }
             }
-            (KeyEvent { code: KeyCode::Char('d'), .. }, ViewMode::List) => {
-                self.state.view = ViewMode::DeleteConfirm;
+            (KeyEvent { code: KeyCode::Char('d'), modifiers: KeyModifiers::NONE, .. }, ViewMode::List) => {
+                // First d pressed, wait for second d to confirm (vim dd)
+                self.state.view = ViewMode::PendingD;
             }
             (KeyEvent { code: KeyCode::Char('D'), .. }, ViewMode::List) => {
                 if self.state.delete_todo() {
@@ -504,6 +505,20 @@ q           : Quit
                 self.state.view = ViewMode::List;
             }
 
+            // PendingD: waiting for second 'd' (vim dd - delete without confirm)
+            (KeyEvent { code: KeyCode::Char('d'), modifiers: KeyModifiers::NONE, .. }, ViewMode::PendingD) => {
+                if self.state.delete_todo() {
+                    self.message = Some("Todo deleted".to_string());
+                    if let Err(e) = self.save() {
+                        self.message = Some(format!("Save error: {}", e));
+                    }
+                }
+                self.state.view = ViewMode::List;
+            }
+            (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::PendingD) => {
+                self.state.view = ViewMode::List;
+            }
+
             // Global Escape
             (KeyEvent { code: KeyCode::Esc, .. }, _) => {
                 self.state.view = ViewMode::List;
@@ -553,7 +568,7 @@ q           : Quit
 
                 // Main content
                 match self.state.view {
-                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_) | ViewMode::DeleteConfirm | ViewMode::PendingG => {
+                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_) | ViewMode::DeleteConfirm | ViewMode::PendingG | ViewMode::PendingD => {
                         let main_chunks = Layout::default()
                             .direction(Direction::Horizontal)
                             .constraints([
