@@ -1,10 +1,10 @@
-use crate::models::{AppState, Filter, ViewMode};
+use crate::models::{AppState, Filter, Priority, ViewMode};
 use crate::storage::JsonStore;
 use crate::ui::theme::*;
 use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout, Margin, Rect},
-    style::{Modifier, Stylize},
+    style::{Color, Modifier, Stylize, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Paragraph},
     Frame, Terminal,
@@ -48,20 +48,35 @@ impl TuiApp {
     }
 
     fn render_list_panel(&self, frame: &mut Frame, area: Rect) {
-        let filtered = self.state.filtered_todos();
+        let filtered = self.state.sorted_filtered_todos();
 
         let items: Vec<ListItem> = filtered
             .iter()
             .enumerate()
             .map(|(i, todo)| {
-                let status = if todo.completed { "✓" } else { " " };
-                let title = if todo.completed {
-                    format!("{} {}", status, todo.title)
-                } else {
-                    format!("[{}] {}", todo.id, todo.title)
+                // Priority indicator
+                let priority_mark = match todo.priority {
+                    Priority::High => "🔴 ",
+                    Priority::Medium => "🟡 ",
+                    Priority::Low => "⚪ ",
                 };
 
-                let mut item = ListItem::new(title);
+                let status = if todo.completed { "✓" } else { " " };
+                let title = if todo.completed {
+                    format!("{} {} {}", priority_mark, status, todo.title)
+                } else {
+                    format!("{} [{}] {}", priority_mark, todo.id, todo.title)
+                };
+
+                // Apply search highlighting if in search mode
+                let title_owned = title.clone();
+                let title_spans = if let Filter::Search(query) = &self.state.filter {
+                    highlight_matches(&title_owned, query)
+                } else {
+                    vec![Span::raw(title_owned)]
+                };
+
+                let mut item = ListItem::new(Line::from(title_spans));
                 if i == self.state.selected_index {
                     item = item.bg(SELECTION);
                 }
@@ -99,7 +114,29 @@ impl TuiApp {
                 Span::raw("Active")
             };
             lines.push(Line::from(status_text));
-            lines.push(Line::from(vec!["Tags: ".bold(), Span::raw(todo.tags.join(", "))]));
+
+            // Priority with indicator
+            let priority_text = match todo.priority {
+                Priority::High => "High 🔴",
+                Priority::Medium => "Medium 🟡",
+                Priority::Low => "Low ⚪",
+            };
+            lines.push(Line::from(vec!["Priority: ".bold(), Span::raw(priority_text)]));
+
+            // Tags with colors
+            if !todo.tags.is_empty() {
+                let tags_line = todo.tags.iter()
+                    .map(|tag| Span::styled(
+                        format!("#{} ", tag),
+                        Style::default().fg(tag_color(tag))
+                    ))
+                    .collect::<Vec<_>>();
+                lines.push(Line::from(vec!["Tags: ".bold()]));
+                lines.push(Line::from(tags_line));
+            } else {
+                lines.push(Line::from(vec!["Tags: ".bold(), Span::raw("none")]));
+            }
+
             lines.push(Line::from(vec!["Created: ".bold(),
                 Span::raw(todo.created_at.format("%Y-%m-%d %H:%M").to_string())]));
             lines.push(Line::from(vec!["Updated: ".bold(),
@@ -145,6 +182,31 @@ impl TuiApp {
         frame.render_widget(input, area);
     }
 
+    fn render_edit_input(&self, frame: &mut Frame, area: Rect) {
+        let input = Paragraph::new(format!("Edit: {}", self.input_buffer))
+            .style(theme())
+            .block(Block::default().borders(Borders::ALL).title("Edit Todo (Enter to save, Esc to cancel)"));
+        frame.render_widget(input, area);
+    }
+
+    fn render_delete_confirm(&self, frame: &mut Frame, area: Rect) {
+        let title = self.state.selected_todo()
+            .map(|t| {
+                if t.title.len() > 30 {
+                    format!("{}...", &t.title[..30])
+                } else {
+                    t.title.clone()
+                }
+            })
+            .unwrap_or_else(|| "this todo".to_string());
+
+        let confirm_text = format!("Delete '{}'? (y/n)", title);
+        let input = Paragraph::new(confirm_text)
+            .style(theme().fg(WARNING))
+            .block(Block::default().borders(Borders::ALL).title("Confirm Delete"));
+        frame.render_widget(input, area);
+    }
+
     fn render_help(&self, frame: &mut Frame, area: Rect) {
         let help_text = r#"
 HELP
@@ -155,7 +217,9 @@ G           : Jump to bottom
 x           : Toggle completion
 n           : New todo
 e           : Edit selected
-d           : Delete selected
+p           : Cycle priority
+d           : Delete (confirm)
+D           : Delete instantly
 /           : Search
 t           : Filter by tag
 a           : Filter: All
@@ -204,7 +268,22 @@ q           : Quit
                 self.state.view = ViewMode::NewTodo;
                 self.input_buffer.clear();
             }
+            (KeyEvent { code: KeyCode::Char('e'), .. }, ViewMode::List) => {
+                let title = self.state.selected_todo().map(|t| t.title.clone());
+                if let Some(title) = title {
+                    let edit_title = title.clone();
+                    self.state.view = ViewMode::Edit(edit_title);
+                    self.input_buffer = title;
+                }
+            }
+            (KeyEvent { code: KeyCode::Char('p'), .. }, ViewMode::List) => {
+                self.state.cycle_priority();
+                self.message = Some("Priority updated".to_string());
+            }
             (KeyEvent { code: KeyCode::Char('d'), .. }, ViewMode::List) => {
+                self.state.view = ViewMode::DeleteConfirm;
+            }
+            (KeyEvent { code: KeyCode::Char('D'), .. }, ViewMode::List) => {
                 if self.state.delete_todo() {
                     self.message = Some("Todo deleted".to_string());
                 }
@@ -270,6 +349,40 @@ q           : Quit
                 self.input_buffer.clear();
             }
 
+            // Edit mode keys
+            (KeyEvent { code: KeyCode::Char(c), .. }, ViewMode::Edit(_)) => {
+                self.input_buffer.push(*c);
+            }
+            (KeyEvent { code: KeyCode::Backspace, .. }, ViewMode::Edit(_)) => {
+                self.input_buffer.pop();
+            }
+            (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::Edit(_)) => {
+                if !self.input_buffer.trim().is_empty() {
+                    if let Some(todo) = self.state.selected_todo_mut() {
+                        todo.title = self.input_buffer.clone();
+                        todo.updated_at = chrono::Utc::now();
+                        self.message = Some("Todo updated".to_string());
+                    }
+                }
+                self.state.view = ViewMode::List;
+                self.input_buffer.clear();
+            }
+            (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::Edit(_)) => {
+                self.state.view = ViewMode::List;
+                self.input_buffer.clear();
+            }
+
+            // Delete confirm mode keys
+            (KeyEvent { code: KeyCode::Char('y'), .. }, ViewMode::DeleteConfirm) => {
+                if self.state.delete_todo() {
+                    self.message = Some("Todo deleted".to_string());
+                }
+                self.state.view = ViewMode::List;
+            }
+            (KeyEvent { code: KeyCode::Char('n'), .. }, ViewMode::DeleteConfirm) => {
+                self.state.view = ViewMode::List;
+            }
+
             // Help mode
             (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::Help) => {
                 self.state.view = ViewMode::List;
@@ -328,7 +441,7 @@ q           : Quit
 
                 // Main content
                 match self.state.view {
-                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo => {
+                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_) | ViewMode::DeleteConfirm => {
                         let main_chunks = Layout::default()
                             .direction(Direction::Horizontal)
                             .constraints([
@@ -339,7 +452,7 @@ q           : Quit
                         self.render_list_panel(f, main_chunks[0]);
                         self.render_detail_panel(f, main_chunks[1]);
                     }
-                    ViewMode::Edit(_) | ViewMode::Help => {
+                    ViewMode::Help => {
                         let main_chunks = Layout::default()
                             .direction(Direction::Horizontal)
                             .constraints([
@@ -360,6 +473,14 @@ q           : Quit
                 if matches!(self.state.view, ViewMode::NewTodo) {
                     let input_area = Rect::new(chunks[1].x + 5, chunks[1].y, 50, 3);
                     self.render_new_todo_input(f, input_area);
+                }
+                if matches!(self.state.view, ViewMode::Edit(_)) {
+                    let input_area = Rect::new(chunks[1].x + 5, chunks[1].y, 50, 3);
+                    self.render_edit_input(f, input_area);
+                }
+                if matches!(self.state.view, ViewMode::DeleteConfirm) {
+                    let confirm_area = Rect::new(chunks[1].x + 5, chunks[1].y, 50, 3);
+                    self.render_delete_confirm(f, confirm_area);
                 }
                 if matches!(self.state.view, ViewMode::Help) {
                     self.render_help(f, chunks[1]);
@@ -395,6 +516,35 @@ fn parse_input_with_tags(input: &str) -> (String, Vec<String>) {
     }
 
     (title_parts.join(" "), tags)
+}
+
+fn highlight_matches(title: &str, query: &str) -> Vec<Span<'static>> {
+    if query.is_empty() {
+        return vec![Span::raw(title.to_string())];
+    }
+
+    let title_lower = title.to_lowercase();
+    let query_lower = query.to_lowercase();
+
+    if let Some(pos) = title_lower.find(&query_lower) {
+        let mut spans = Vec::new();
+        // Before match
+        if pos > 0 {
+            spans.push(Span::raw(title[..pos].to_string()));
+        }
+        // Matched portion (highlighted)
+        spans.push(Span::styled(
+            title[pos..pos + query.len()].to_string(),
+            Style::default().add_modifier(Modifier::BOLD).bg(Color::DarkGray),
+        ));
+        // After match
+        if pos + query.len() < title.len() {
+            spans.push(Span::raw(title[pos + query.len()..].to_string()));
+        }
+        spans
+    } else {
+        vec![Span::raw(title.to_string())]
+    }
 }
 
 pub fn run_tui() -> io::Result<()> {

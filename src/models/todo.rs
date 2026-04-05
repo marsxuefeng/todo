@@ -1,11 +1,20 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Priority {
+    Low = 0,
+    #[default]
+    Medium = 1,
+    High = 2,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Todo {
     pub id: u32,
     pub title: String,
     pub completed: bool,
+    pub priority: Priority,
     pub tags: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -18,6 +27,7 @@ impl Todo {
             id,
             title,
             completed: false,
+            priority: Priority::default(),
             tags: Vec::new(),
             created_at: now,
             updated_at: now,

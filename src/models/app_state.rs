@@ -1,4 +1,4 @@
-use super::Todo;
+use super::{Priority, Todo};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Filter {
@@ -38,10 +38,11 @@ impl Filter {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ViewMode {
     List,
-    Edit(usize),
+    Edit(String),
     Search,
     Help,
     NewTodo,
+    DeleteConfirm,
 }
 
 #[derive(Debug)]
@@ -136,6 +137,25 @@ impl AppState {
     pub fn clear_filter(&mut self) {
         self.filter = Filter::All;
         self.selected_index = 0;
+    }
+
+    pub fn sorted_filtered_todos(&self) -> Vec<&Todo> {
+        let mut filtered: Vec<&Todo> = self.filtered_todos();
+        filtered.sort_by(|a, b| {
+            b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id))
+        });
+        filtered
+    }
+
+    pub fn cycle_priority(&mut self) {
+        if let Some(todo) = self.selected_todo_mut() {
+            todo.priority = match todo.priority {
+                Priority::Low => Priority::Medium,
+                Priority::Medium => Priority::High,
+                Priority::High => Priority::Low,
+            };
+            todo.updated_at = chrono::Utc::now();
+        }
     }
 }
 
