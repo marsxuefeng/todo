@@ -157,9 +157,9 @@ impl TuiApp {
     }
 
     fn render_status_bar(&self, frame: &mut Frame, area: Rect) {
-        let filtered = self.state.filtered_todos();
+        let filtered = self.state.sorted_filtered_todos();
         let status = format!(
-            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  n:new  /:🔍  q:quit",
+            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  e:edit  p:priority  n:new  d:delete  /:search  q:quit",
             self.state.filter.display_name(),
             self.state.selected_index + 1,
             filtered.len()
@@ -337,8 +337,8 @@ q           : Quit
             (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::NewTodo) => {
                 if !self.input_buffer.trim().is_empty() {
                     let input = self.input_buffer.trim();
-                    let (title, tags) = parse_input_with_tags(input);
-                    self.state.add_todo(title, tags);
+                    let (title, tags, priority) = parse_input_with_tags(input);
+                    self.state.add_todo(title, tags, priority);
                     self.message = Some("Todo added".to_string());
                 }
                 self.state.view = ViewMode::List;
@@ -503,19 +503,28 @@ q           : Quit
     }
 }
 
-fn parse_input_with_tags(input: &str) -> (String, Vec<String>) {
+fn parse_input_with_tags(input: &str) -> (String, Vec<String>, Option<Priority>) {
     let mut tags = Vec::new();
     let mut title_parts = Vec::new();
+    let mut priority = None;
 
     for word in input.split_whitespace() {
         if word.starts_with('#') && word.len() > 1 {
             tags.push(word[1..].to_string());
+        } else if word.starts_with('!') && word.len() > 1 {
+            let p = word[1..].to_lowercase();
+            priority = match p.as_str() {
+                "high" => Some(Priority::High),
+                "medium" | "med" => Some(Priority::Medium),
+                "low" => Some(Priority::Low),
+                _ => priority,
+            };
         } else {
             title_parts.push(word);
         }
     }
 
-    (title_parts.join(" "), tags)
+    (title_parts.join(" "), tags, priority)
 }
 
 fn highlight_matches(title: &str, query: &str) -> Vec<Span<'static>> {

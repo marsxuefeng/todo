@@ -84,8 +84,11 @@ impl AppState {
         }
     }
 
-    pub fn add_todo(&mut self, title: String, tags: Vec<String>) {
-        let todo = Todo::new(self.next_id, title).with_tags(tags);
+    pub fn add_todo(&mut self, title: String, tags: Vec<String>, priority: Option<Priority>) {
+        let mut todo = Todo::new(self.next_id, title).with_tags(tags);
+        if let Some(p) = priority {
+            todo.priority = p;
+        }
         self.next_id += 1;
         self.todos.push(todo);
     }
@@ -208,7 +211,7 @@ mod filter_tests {
     #[test]
     fn test_filter_all_single_item() {
         let mut state = AppState::new();
-        state.add_todo("Test todo".to_string(), vec![]);
+        state.add_todo("Test todo".to_string(), vec![], None);
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "All filter should return all items");
     }
@@ -217,7 +220,7 @@ mod filter_tests {
     #[test]
     fn test_filter_active_with_completed_item() {
         let mut state = AppState::new();
-        state.add_todo("Test todo".to_string(), vec![]);
+        state.add_todo("Test todo".to_string(), vec![], None);
         // Toggle to completed
         if let Some(todo) = state.todos.get_mut(0) {
             todo.completed = true;
@@ -231,7 +234,7 @@ mod filter_tests {
     #[test]
     fn test_filter_completed_with_active_item() {
         let mut state = AppState::new();
-        state.add_todo("Test todo".to_string(), vec![]);
+        state.add_todo("Test todo".to_string(), vec![], None);
         state.set_filter(Filter::Completed);
         let filtered = state.filtered_todos();
         assert!(filtered.is_empty(), "Completed filter should not return active items");
@@ -241,7 +244,7 @@ mod filter_tests {
     #[test]
     fn test_filter_by_tag_empty_tags() {
         let mut state = AppState::new();
-        state.add_todo("Test todo".to_string(), vec![]);
+        state.add_todo("Test todo".to_string(), vec![], None);
         state.set_filter(Filter::ByTag("work".to_string()));
         let filtered = state.filtered_todos();
         assert!(filtered.is_empty(), "Filter by tag should not match items without that tag");
@@ -251,7 +254,7 @@ mod filter_tests {
     #[test]
     fn test_filter_by_tag_case_sensitive() {
         let mut state = AppState::new();
-        state.add_todo("Test todo".to_string(), vec!["Work".to_string()]);
+        state.add_todo("Test todo".to_string(), vec!["Work".to_string()], None);
         state.set_filter(Filter::ByTag("work".to_string()));
         let filtered = state.filtered_todos();
         assert!(filtered.is_empty(), "ByTag filter is case sensitive (different from Search)");
@@ -261,7 +264,7 @@ mod filter_tests {
     #[test]
     fn test_filter_by_tag_exact_match() {
         let mut state = AppState::new();
-        state.add_todo("Test todo".to_string(), vec!["work".to_string()]);
+        state.add_todo("Test todo".to_string(), vec!["work".to_string()], None);
         state.set_filter(Filter::ByTag("work".to_string()));
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Tag filter should match exact case");
@@ -271,7 +274,7 @@ mod filter_tests {
     #[test]
     fn test_filter_search_empty_query() {
         let mut state = AppState::new();
-        state.add_todo("Test todo".to_string(), vec![]);
+        state.add_todo("Test todo".to_string(), vec![], None);
         state.set_filter(Filter::Search("".to_string()));
         let filtered = state.filtered_todos();
         // Empty search query should return all (Filter::All behavior via matches)
@@ -282,8 +285,8 @@ mod filter_tests {
     #[test]
     fn test_filter_search_partial_match() {
         let mut state = AppState::new();
-        state.add_todo("Buy groceries".to_string(), vec![]);
-        state.add_todo("Walk dog".to_string(), vec![]);
+        state.add_todo("Buy groceries".to_string(), vec![], None);
+        state.add_todo("Walk dog".to_string(), vec![], None);
         state.set_filter(Filter::Search("buy".to_string()));
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Search should match partial string");
@@ -294,7 +297,7 @@ mod filter_tests {
     #[test]
     fn test_filter_search_case_insensitive() {
         let mut state = AppState::new();
-        state.add_todo("Buy groceries".to_string(), vec![]);
+        state.add_todo("Buy groceries".to_string(), vec![], None);
         state.set_filter(Filter::Search("BUY".to_string()));
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Search should be case insensitive");
@@ -304,8 +307,8 @@ mod filter_tests {
     #[test]
     fn test_filter_search_in_tags() {
         let mut state = AppState::new();
-        state.add_todo("Task one".to_string(), vec!["urgent".to_string()]);
-        state.add_todo("Task two".to_string(), vec!["work".to_string()]);
+        state.add_todo("Task one".to_string(), vec!["urgent".to_string()], None);
+        state.add_todo("Task two".to_string(), vec!["work".to_string()], None);
         state.set_filter(Filter::Search("urgent".to_string()));
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Search should match tags");
@@ -315,7 +318,7 @@ mod filter_tests {
     #[test]
     fn test_filter_search_no_match() {
         let mut state = AppState::new();
-        state.add_todo("Buy groceries".to_string(), vec![]);
+        state.add_todo("Buy groceries".to_string(), vec![], None);
         state.set_filter(Filter::Search("nonexistent".to_string()));
         let filtered = state.filtered_todos();
         assert!(filtered.is_empty(), "Search should return nothing when no match");
@@ -326,7 +329,7 @@ mod filter_tests {
     fn test_very_long_title() {
         let long_title = "a".repeat(10000);
         let mut state = AppState::new();
-        state.add_todo(long_title.clone(), vec![]);
+        state.add_todo(long_title.clone(), vec![], None);
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Very long title should be accepted");
         assert_eq!(filtered[0].title.len(), 10000);
@@ -337,7 +340,7 @@ mod filter_tests {
     fn test_very_long_tags() {
         let long_tag = "a".repeat(1000);
         let mut state = AppState::new();
-        state.add_todo("Test".to_string(), vec![long_tag.clone()]);
+        state.add_todo("Test".to_string(), vec![long_tag.clone()], None);
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Very long tag should be accepted");
         assert_eq!(filtered[0].tags[0].len(), 1000);
@@ -348,7 +351,7 @@ mod filter_tests {
     fn test_very_long_search_query() {
         let long_query = "a".repeat(5000);
         let mut state = AppState::new();
-        state.add_todo("Test todo".to_string(), vec![]);
+        state.add_todo("Test todo".to_string(), vec![], None);
         state.set_filter(Filter::Search(long_query));
         let filtered = state.filtered_todos();
         // Long non-matching query should return empty
@@ -361,7 +364,7 @@ mod filter_tests {
         let long_query = "a".repeat(5000);
         let mut state = AppState::new();
         let long_title = "a".repeat(5000);
-        state.add_todo(long_title, vec![]);
+        state.add_todo(long_title, vec![], None);
         state.set_filter(Filter::Search(long_query));
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Long matching search should find the item");
@@ -372,7 +375,7 @@ mod filter_tests {
     fn test_unicode_title() {
         let unicode_title = "测试待办事项 🐱 你好世界";
         let mut state = AppState::new();
-        state.add_todo(unicode_title.to_string(), vec![]);
+        state.add_todo(unicode_title.to_string(), vec![], None);
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Unicode title should be accepted");
         assert_eq!(filtered[0].title, unicode_title);
@@ -383,7 +386,7 @@ mod filter_tests {
     fn test_unicode_tags() {
         let unicode_tag = "工作";
         let mut state = AppState::new();
-        state.add_todo("Test".to_string(), vec![unicode_tag.to_string()]);
+        state.add_todo("Test".to_string(), vec![unicode_tag.to_string()], None);
         state.set_filter(Filter::ByTag(unicode_tag.to_string()));
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Unicode tags should be accepted");
@@ -394,7 +397,7 @@ mod filter_tests {
     fn test_special_characters_title() {
         let special_title = "Task with <script>alert('xss')</script> & \"quotes\"";
         let mut state = AppState::new();
-        state.add_todo(special_title.to_string(), vec![]);
+        state.add_todo(special_title.to_string(), vec![], None);
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Special characters should be accepted");
         assert_eq!(filtered[0].title, special_title);
@@ -404,7 +407,7 @@ mod filter_tests {
     #[test]
     fn test_empty_title() {
         let mut state = AppState::new();
-        state.add_todo("".to_string(), vec![]);
+        state.add_todo("".to_string(), vec![], None);
         let filtered = state.filtered_todos();
         // Empty title is technically allowed by the model
         assert_eq!(filtered.len(), 1, "Empty title should be accepted (handled by caller)");
@@ -414,7 +417,7 @@ mod filter_tests {
     #[test]
     fn test_whitespace_only_title() {
         let mut state = AppState::new();
-        state.add_todo("   ".to_string(), vec![]);
+        state.add_todo("   ".to_string(), vec![], None);
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Whitespace title should be accepted (handled by caller)");
     }
@@ -424,7 +427,7 @@ mod filter_tests {
     fn test_many_tags() {
         let tags: Vec<String> = (0..100).map(|i| format!("tag{}", i)).collect();
         let mut state = AppState::new();
-        state.add_todo("Test".to_string(), tags.clone());
+        state.add_todo("Test".to_string(), tags.clone(), None);
         let filtered = state.filtered_todos();
         assert_eq!(filtered.len(), 1, "Many tags should be accepted");
         assert_eq!(filtered[0].tags.len(), 100);
@@ -445,8 +448,8 @@ mod filter_tests {
     #[test]
     fn test_delete_last_item_updates_index() {
         let mut state = AppState::new();
-        state.add_todo("Item 1".to_string(), vec![]);
-        state.add_todo("Item 2".to_string(), vec![]);
+        state.add_todo("Item 1".to_string(), vec![], None);
+        state.add_todo("Item 2".to_string(), vec![], None);
         state.selected_index = 1; // Point to last item
         state.delete_todo();
         assert_eq!(state.todos.len(), 1);
@@ -457,8 +460,8 @@ mod filter_tests {
     #[test]
     fn test_delete_first_item_keeps_index_at_zero() {
         let mut state = AppState::new();
-        state.add_todo("Item 1".to_string(), vec![]);
-        state.add_todo("Item 2".to_string(), vec![]);
+        state.add_todo("Item 1".to_string(), vec![], None);
+        state.add_todo("Item 2".to_string(), vec![], None);
         state.selected_index = 0;
         state.delete_todo();
         assert_eq!(state.todos.len(), 1);
@@ -469,7 +472,7 @@ mod filter_tests {
     #[test]
     fn test_move_down_at_boundary() {
         let mut state = AppState::new();
-        state.add_todo("Item 1".to_string(), vec![]);
+        state.add_todo("Item 1".to_string(), vec![], None);
         state.selected_index = 0;
         state.move_down();
         assert_eq!(state.selected_index, 0, "Should not move past last item");
@@ -479,7 +482,7 @@ mod filter_tests {
     #[test]
     fn test_move_up_at_boundary() {
         let mut state = AppState::new();
-        state.add_todo("Item 1".to_string(), vec![]);
+        state.add_todo("Item 1".to_string(), vec![], None);
         state.selected_index = 0;
         state.move_up();
         assert_eq!(state.selected_index, 0, "Should not move before first item");
@@ -497,7 +500,7 @@ mod filter_tests {
     #[test]
     fn test_filter_change_resets_index() {
         let mut state = AppState::new();
-        state.add_todo("Item 1".to_string(), vec![]);
+        state.add_todo("Item 1".to_string(), vec![], None);
         state.selected_index = 5;
         state.set_filter(Filter::Active);
         assert_eq!(state.selected_index, 0, "Filter change should reset index to 0");
