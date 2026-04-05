@@ -545,11 +545,6 @@ q           : Quit
         terminal.clear()?;
 
         loop {
-            // Auto-save on state change
-            if let Err(e) = self.save() {
-                self.message = Some(format!("Save error: {}", e));
-            }
-
             terminal.draw(|f| {
                 let chunks = Layout::default()
                     .direction(Direction::Vertical)
