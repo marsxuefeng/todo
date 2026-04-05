@@ -49,11 +49,13 @@ impl TuiApp {
     }
 
     pub fn save(&self) -> io::Result<()> {
+        eprintln!("DEBUG: Saving {} todos", self.state.todos.len());
         let result = self.store
             .save(&self.state.todos)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
-        if result.is_err() {
-            eprintln!("DEBUG: Save failed: {:?}", result);
+        if let Err(ref e) = result {
+            eprintln!("DEBUG: Save path: {:?}", self.store.path);
+            eprintln!("DEBUG: Save failed: {:?}", e);
         }
         result
     }

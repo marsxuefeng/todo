@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Write;
 
 pub struct JsonStore {
-    path: std::path::PathBuf,
+    pub path: std::path::PathBuf,
 }
 
 impl JsonStore {
