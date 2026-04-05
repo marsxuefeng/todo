@@ -41,16 +41,13 @@ impl JsonStore {
             fs::create_dir_all(parent)?;
         }
 
-        // Atomic write: write to temp file first
-        let temp_path = self.path.with_extension("json.tmp");
-        {
-            let mut file = fs::File::create(&temp_path)?;
-            file.write_all(json.as_bytes())?;
-            file.sync_all()?; // Ensure data is written to disk
+        // Remove existing file first (needed to handle extended attributes on macOS)
+        if self.path.exists() {
+            fs::remove_file(&self.path)?;
         }
 
-        // Rename to actual location (atomic on most filesystems)
-        fs::rename(&temp_path, &self.path)?;
+        // Write directly to the target file
+        fs::write(&self.path, json.as_bytes())?;
 
         Ok(())
     }

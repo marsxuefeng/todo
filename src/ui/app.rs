@@ -28,9 +28,6 @@ impl TuiApp {
 
         // Load existing todos
         let todos = store.load().unwrap_or_default();
-        let test_path = std::path::PathBuf::from("/tmp/todo_test.txt");
-        std::fs::write(&test_path, format!("Loaded {} todos from {:?}\n", todos.len(), store.path)).ok();
-
         state.todos = todos;
         if let Some(max_id) = state.todos.iter().map(|t| t.id).max() {
             state.next_id = max_id + 1;
@@ -45,35 +42,9 @@ impl TuiApp {
     }
 
     pub fn save(&self) -> io::Result<()> {
-        let log_path = std::path::PathBuf::from("/tmp/todo_save.log");
-
-        // Serialize todos to check what's being saved
-        let json = serde_json::to_string_pretty(&self.state.todos).unwrap_or_default();
-
-        // Direct write test - write directly to the target path
-        let direct_result = std::fs::write(&self.store.path, &json);
-
-        let log_msg = format!(
-            "=== Save at {:?} ===\ndirect write result: {:?}\n\n",
-            std::time::SystemTime::now(),
-            direct_result
-        );
-
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
-            let _ = f.write_all(log_msg.as_bytes());
-        }
-
-        let result = self.store.save(&self.state.todos)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e));
-
-        // Append result
-        let result_msg = format!("store.save result: {:?}\n\n", result);
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
-            let _ = f.write_all(result_msg.as_bytes());
-        }
-
-        result
+        self.store
+            .save(&self.state.todos)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
     }
 
     fn render_list_panel(&self, frame: &mut Frame, area: Rect) {
