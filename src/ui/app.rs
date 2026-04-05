@@ -4,7 +4,7 @@ use crate::ui::theme::*;
 use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout, Margin, Rect},
-    style::{Color, Modifier, Stylize, Style},
+    style::{Modifier, Stylize, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Paragraph},
     Frame, Terminal,
@@ -541,10 +541,10 @@ fn highlight_matches(title: &str, query: &str) -> Vec<Span<'static>> {
         if pos > 0 {
             spans.push(Span::raw(title[..pos].to_string()));
         }
-        // Matched portion (highlighted)
+        // Matched portion (highlighted with bold + accent color)
         spans.push(Span::styled(
             title[pos..pos + query.len()].to_string(),
-            Style::default().add_modifier(Modifier::BOLD).bg(Color::DarkGray),
+            Style::default().add_modifier(Modifier::BOLD).fg(ACCENT),
         ));
         // After match
         if pos + query.len() < title.len() {
