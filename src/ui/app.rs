@@ -371,6 +371,9 @@ q           : Quit
             (KeyEvent { code: KeyCode::Char('D'), .. }, ViewMode::List) => {
                 if self.state.delete_todo() {
                     self.message = Some("Todo deleted".to_string());
+                    if let Err(e) = self.save() {
+                        self.message = Some(format!("Save error: {}", e));
+                    }
                 }
             }
             (KeyEvent { code: KeyCode::Char('/'), .. }, ViewMode::List) => {
