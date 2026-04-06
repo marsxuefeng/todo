@@ -159,7 +159,7 @@ impl TuiApp {
     fn render_status_bar(&self, frame: &mut Frame, area: Rect) {
         let filtered = self.state.sorted_filtered_todos();
         let status = format!(
-            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  e:edit  p:priority  n:new  d:delete  /:search  q:quit",
+            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  e:edit  p:priority  n:new  d/D:delete  dd:瞬间删除  /:search  q:quit",
             self.state.filter.display_name(),
             self.state.selected_index + 1,
             filtered.len()
