@@ -45,6 +45,7 @@ pub enum ViewMode {
     DeleteConfirm,
     PendingG,  // Waiting for second 'g' in gg (vim-style)
     PendingD,  // Waiting for second 'd' in dd (vim-style delete)
+    ColonCommand,  // Vim-style command mode (:wq, :q!)
 }
 
 #[derive(Debug)]

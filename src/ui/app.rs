@@ -159,7 +159,7 @@ impl TuiApp {
     fn render_status_bar(&self, frame: &mut Frame, area: Rect) {
         let filtered = self.state.sorted_filtered_todos();
         let status = format!(
-            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  e:edit  p:priority  n:new  d/D:delete  dd:instant delete  /:search  q:quit",
+            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  e:edit  p:priority  n:new  d/D:delete  dd:instant  /:search  ::wq/:q!",
             self.state.filter.display_name(),
             self.state.selected_index + 1,
             filtered.len()
@@ -229,6 +229,24 @@ impl TuiApp {
                 .borders(Borders::ALL)
                 .title("Edit Todo (Enter to save, Esc to cancel)")
                 .border_style(Style::default().fg(BORDER).bg(BACKGROUND))
+                .bg(BACKGROUND));
+        frame.render_widget(input, area);
+    }
+
+    fn render_colon_command(&self, frame: &mut Frame, area: Rect) {
+        // Clear the area first to ensure opaque background
+        frame.render_widget(Clear, area);
+
+        let content = vec![Line::from(vec![
+            Span::raw(":"),
+            Span::raw(self.input_buffer.as_str()),
+        ])];
+        let input = Paragraph::new(content)
+            .style(theme())
+            .block(Block::default()
+                .borders(Borders::ALL)
+                .title("Command (:wq/:q!)")
+                .border_style(Style::default().fg(ACCENT).bg(BACKGROUND))
                 .bg(BACKGROUND));
         frame.render_widget(input, area);
     }
@@ -304,8 +322,12 @@ q           : Quit
         match (&key, &self.state.view) {
             // List mode keys
             (KeyEvent { code: KeyCode::Char('q'), modifiers: KeyModifiers::NONE, .. }, ViewMode::List) => {
-                self.save().ok();
-                return true;
+                self.state.view = ViewMode::ColonCommand;
+                self.input_buffer.clear();
+            }
+            (KeyEvent { code: KeyCode::Char(':'), .. }, ViewMode::List) => {
+                self.state.view = ViewMode::ColonCommand;
+                self.input_buffer.clear();
             }
             (KeyEvent { code: KeyCode::Char('j'), .. }, ViewMode::List)
             | (KeyEvent { code: KeyCode::Down, .. }, ViewMode::List) => {
@@ -519,6 +541,35 @@ q           : Quit
                 self.state.view = ViewMode::List;
             }
 
+            // ColonCommand mode: vim-style :wq, :q!
+            (KeyEvent { code: KeyCode::Char(c), .. }, ViewMode::ColonCommand) => {
+                self.input_buffer.push(*c);
+            }
+            (KeyEvent { code: KeyCode::Backspace, .. }, ViewMode::ColonCommand) => {
+                self.input_buffer.pop();
+            }
+            (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::ColonCommand) => {
+                let cmd = self.input_buffer.trim();
+                match cmd {
+                    "wq" | "w" => {
+                        self.save().ok();
+                        return true;
+                    }
+                    "q" | "q!" => {
+                        return true;
+                    }
+                    _ => {
+                        self.message = Some("Unknown command. Use :wq, :w, :q or :q!".to_string());
+                        self.state.view = ViewMode::List;
+                    }
+                }
+                self.input_buffer.clear();
+            }
+            (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::ColonCommand) => {
+                self.state.view = ViewMode::List;
+                self.input_buffer.clear();
+            }
+
             // Global Escape
             (KeyEvent { code: KeyCode::Esc, .. }, _) => {
                 self.state.view = ViewMode::List;
@@ -568,7 +619,7 @@ q           : Quit
 
                 // Main content
                 match self.state.view {
-                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_) | ViewMode::DeleteConfirm | ViewMode::PendingG | ViewMode::PendingD => {
+                    ViewMode::List | ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_) | ViewMode::DeleteConfirm | ViewMode::PendingG | ViewMode::PendingD | ViewMode::ColonCommand => {
                         let main_chunks = Layout::default()
                             .direction(Direction::Horizontal)
                             .constraints([
@@ -630,12 +681,21 @@ q           : Quit
                     );
                     self.render_delete_confirm(f, confirm_area);
                 }
+                if matches!(self.state.view, ViewMode::ColonCommand) {
+                    let input_area = Rect::new(
+                        chunks[1].x + 1,
+                        chunks[1].y + 1,
+                        chunks[1].width - 2,
+                        3,
+                    );
+                    self.render_colon_command(f, input_area);
+                }
                 if matches!(self.state.view, ViewMode::Help) {
                     self.render_help(f, chunks[1]);
                 }
 
                 // Render cursor for input modes
-                let cursor_enabled = matches!(self.state.view, ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_));
+                let cursor_enabled = matches!(self.state.view, ViewMode::Search | ViewMode::NewTodo | ViewMode::Edit(_) | ViewMode::ColonCommand);
                 if cursor_enabled {
                     // Calculate display width: CJK chars take 2 columns, others take 1
                     let display_width: u16 = self.input_buffer.chars()
@@ -649,6 +709,7 @@ q           : Quit
                         ViewMode::Search => (chunks[1].x + 3 + display_width, chunks[1].y + 2),
                         ViewMode::NewTodo => (chunks[1].x + 7 + display_width, chunks[1].y + 2),
                         ViewMode::Edit(_) => (chunks[1].x + 8 + display_width, chunks[1].y + 2),
+                        ViewMode::ColonCommand => (chunks[1].x + 2 + display_width, chunks[1].y + 2),
                         _ => (0, 0),
                     };
                     f.set_cursor_position((cursor_x, cursor_y));
