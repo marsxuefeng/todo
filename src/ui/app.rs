@@ -20,6 +20,7 @@ pub struct TuiApp {
     store: JsonStore,
     input_buffer: String,
     message: Option<String>,
+    dirty: bool,  // Track if there are unsaved changes
 }
 
 impl TuiApp {
@@ -38,6 +39,7 @@ impl TuiApp {
             store,
             input_buffer: String::new(),
             message: None,
+            dirty: false,
         })
     }
 
@@ -45,6 +47,10 @@ impl TuiApp {
         self.store
             .save(&self.state.todos)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
+    }
+
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
     }
 
     fn render_list_panel(&self, frame: &mut Frame, area: Rect) {
@@ -357,18 +363,16 @@ q           : Quit
             }
             (KeyEvent { code: KeyCode::Char('G'), modifiers: KeyModifiers::SHIFT, .. }, ViewMode::List) => self.state.move_to_bottom(),
             (KeyEvent { code: KeyCode::Char('x'), .. }, ViewMode::List) => {
+                let completed = self.state.selected_todo().map(|t| t.completed).unwrap_or(false);
                 if let Some(todo) = self.state.selected_todo_mut() {
                     todo.toggle();
-                    self.message = Some(if todo.completed {
-                        "Todo marked as completed".to_string()
-                    } else {
-                        "Todo marked as active".to_string()
-                    });
-                    // Save after toggle
-                    if let Err(e) = self.save() {
-                        self.message = Some(format!("Save error: {}", e));
-                    }
                 }
+                self.mark_dirty();
+                self.message = Some(if completed {
+                    "Todo marked as active".to_string()
+                } else {
+                    "Todo marked as completed".to_string()
+                });
             }
             (KeyEvent { code: KeyCode::Char('n'), .. }, ViewMode::List) => {
                 self.state.view = ViewMode::NewTodo;
@@ -384,10 +388,8 @@ q           : Quit
             }
             (KeyEvent { code: KeyCode::Char('p'), .. }, ViewMode::List) => {
                 self.state.cycle_priority();
+                self.mark_dirty();
                 self.message = Some("Priority updated".to_string());
-                if let Err(e) = self.save() {
-                    self.message = Some(format!("Save error: {}", e));
-                }
             }
             (KeyEvent { code: KeyCode::Char('d'), modifiers: KeyModifiers::NONE, .. }, ViewMode::List) => {
                 // First d pressed, wait for second d to confirm (vim dd)
@@ -395,10 +397,8 @@ q           : Quit
             }
             (KeyEvent { code: KeyCode::Char('D'), .. }, ViewMode::List) => {
                 if self.state.delete_todo() {
+                    self.mark_dirty();
                     self.message = Some("Todo deleted".to_string());
-                    if let Err(e) = self.save() {
-                        self.message = Some(format!("Save error: {}", e));
-                    }
                 }
             }
             (KeyEvent { code: KeyCode::Char('/'), .. }, ViewMode::List) => {
@@ -452,10 +452,8 @@ q           : Quit
                     let input = self.input_buffer.trim();
                     let (title, tags, priority) = parse_input_with_tags(input);
                     self.state.add_todo(title, tags, priority);
+                    self.mark_dirty();
                     self.message = Some("Todo added".to_string());
-                    if let Err(e) = self.save() {
-                        self.message = Some(format!("Save error: {}", e));
-                    }
                 }
                 self.state.view = ViewMode::List;
                 self.input_buffer.clear();
@@ -483,10 +481,8 @@ q           : Quit
                             todo.priority = p;
                         }
                         todo.updated_at = chrono::Utc::now();
+                        self.mark_dirty();
                         self.message = Some("Todo updated".to_string());
-                        if let Err(e) = self.save() {
-                            self.message = Some(format!("Save error: {}", e));
-                        }
                     }
                 }
                 self.state.view = ViewMode::List;
@@ -501,11 +497,8 @@ q           : Quit
             (KeyEvent { code: KeyCode::Char('y'), .. }, ViewMode::DeleteConfirm)
             | (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::DeleteConfirm) => {
                 if self.state.delete_todo() {
+                    self.mark_dirty();
                     self.message = Some("Todo deleted".to_string());
-                    // Save after delete
-                    if let Err(e) = self.save() {
-                        self.message = Some(format!("Save error: {}", e));
-                    }
                 }
                 self.state.view = ViewMode::List;
             }
@@ -530,10 +523,8 @@ q           : Quit
             // PendingD: waiting for second 'd' (vim dd - delete without confirm)
             (KeyEvent { code: KeyCode::Char('d'), modifiers: KeyModifiers::NONE, .. }, ViewMode::PendingD) => {
                 if self.state.delete_todo() {
+                    self.mark_dirty();
                     self.message = Some("Todo deleted".to_string());
-                    if let Err(e) = self.save() {
-                        self.message = Some(format!("Save error: {}", e));
-                    }
                 }
                 self.state.view = ViewMode::List;
             }
@@ -552,10 +543,14 @@ q           : Quit
                 let cmd = self.input_buffer.trim();
                 match cmd {
                     "wq" | "w" => {
-                        self.save().ok();
+                        // Only save if there are changes
+                        if self.dirty {
+                            self.save().ok();
+                        }
                         return true;
                     }
                     "q" | "q!" => {
+                        // Don't save, just quit
                         return true;
                     }
                     _ => {
