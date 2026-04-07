@@ -46,6 +46,7 @@ pub enum ViewMode {
     PendingG,  // Waiting for second 'g' in gg (vim-style)
     PendingD,  // Waiting for second 'd' in dd (vim-style delete)
     ColonCommand,  // Vim-style command mode (:wq, :q!)
+    TagCloud,  // Tag cloud view for navigation
 }
 
 #[derive(Debug)]
@@ -151,6 +152,22 @@ impl AppState {
             b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id))
         });
         filtered
+    }
+
+    /// Get all tags with their usage count, sorted by count (desc) then name (asc)
+    pub fn get_all_tags(&self) -> Vec<(String, u32)> {
+        use std::collections::HashMap;
+        let mut tag_counts: HashMap<String, u32> = HashMap::new();
+        for todo in &self.todos {
+            for tag in &todo.tags {
+                *tag_counts.entry(tag.clone()).or_insert(0) += 1;
+            }
+        }
+        let mut tags: Vec<(String, u32)> = tag_counts.into_iter().collect();
+        tags.sort_by(|a, b| {
+            b.1.cmp(&a.1).then_with(|| a.0.cmp(&a.0))
+        });
+        tags
     }
 
     pub fn cycle_priority(&mut self) {
@@ -507,5 +524,59 @@ mod filter_tests {
         state.selected_index = 5;
         state.set_filter(Filter::Active);
         assert_eq!(state.selected_index, 0, "Filter change should reset index to 0");
+    }
+
+    // Test: get_all_tags returns tags sorted by frequency
+    #[test]
+    fn test_get_all_tags_sorted_by_frequency() {
+        let mut state = AppState::new();
+        state.add_todo("Task 1".to_string(), vec!["work".to_string()], None);
+        state.add_todo("Task 2".to_string(), vec!["work".to_string()], None);
+        state.add_todo("Task 3".to_string(), vec!["home".to_string()], None);
+
+        let tags = state.get_all_tags();
+
+        assert_eq!(tags.len(), 2);
+        assert_eq!(tags[0].0, "work"); // appears 2 times
+        assert_eq!(tags[0].1, 2);
+        assert_eq!(tags[1].0, "home"); // appears 1 time
+        assert_eq!(tags[1].1, 1);
+    }
+
+    // Test: get_all_tags returns empty for no todos
+    #[test]
+    fn test_get_all_tags_empty() {
+        let state = AppState::new();
+        let tags = state.get_all_tags();
+        assert!(tags.is_empty(), "Empty state should have no tags");
+    }
+
+    // Test: get_all_tags returns empty for todos without tags
+    #[test]
+    fn test_get_all_tags_no_tags_on_todos() {
+        let mut state = AppState::new();
+        state.add_todo("Task 1".to_string(), vec![], None);
+        state.add_todo("Task 2".to_string(), vec![], None);
+
+        let tags = state.get_all_tags();
+        assert!(tags.is_empty(), "Todos without tags should return empty tag list");
+    }
+
+    // Test: get_all_tags handles duplicate tags across todos
+    #[test]
+    fn test_get_all_tags_duplicate_across_todos() {
+        let mut state = AppState::new();
+        state.add_todo("Task 1".to_string(), vec!["urgent".to_string(), "work".to_string()], None);
+        state.add_todo("Task 2".to_string(), vec!["urgent".to_string()], None);
+        state.add_todo("Task 3".to_string(), vec!["work".to_string()], None);
+
+        let tags = state.get_all_tags();
+
+        assert_eq!(tags.len(), 2);
+        // urgent appears 2 times, work appears 2 times - alphabetical for tiebreak
+        assert_eq!(tags[0].0, "urgent");
+        assert_eq!(tags[0].1, 2);
+        assert_eq!(tags[1].0, "work");
+        assert_eq!(tags[1].1, 2);
     }
 }

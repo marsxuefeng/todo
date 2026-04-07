@@ -84,10 +84,10 @@ impl TuiApp {
 
                 let mut item = ListItem::new(Line::from(title_spans));
                 if i == self.state.selected_index {
-                    item = item.bg(SELECTION);
+                    item = item.bg(selection());
                 }
                 if todo.completed {
-                    item = item.fg(MUTED).add_modifier(Modifier::CROSSED_OUT);
+                    item = item.fg(muted()).add_modifier(Modifier::CROSSED_OUT);
                 }
                 item
             })
@@ -95,7 +95,7 @@ impl TuiApp {
 
         let list = List::new(items)
             .block(Block::default().borders(Borders::ALL).border_style(
-                ratatui::style::Style::default().fg(BORDER),
+                ratatui::style::Style::default().fg(border()),
             ))
             .style(theme());
 
@@ -115,7 +115,7 @@ impl TuiApp {
             ];
 
             let status_text = if todo.completed {
-                Span::styled("Completed", theme().fg(COMPLETED))
+                Span::styled("Completed", theme().fg(completed()))
             } else {
                 Span::raw("Active")
             };
@@ -151,27 +151,104 @@ impl TuiApp {
             let detail = Paragraph::new(lines).style(theme());
             frame.render_widget(detail, inner);
         } else {
-            let empty = Paragraph::new("No todo selected").style(theme().fg(MUTED));
+            let empty = Paragraph::new("No todo selected").style(theme().fg(muted()));
             frame.render_widget(empty, inner);
         }
 
         // Render border
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_style(ratatui::style::Style::default().fg(BORDER));
+            .border_style(ratatui::style::Style::default().fg(border()));
         frame.render_widget(block, area);
+    }
+
+    fn render_tag_cloud_panel(&self, frame: &mut Frame, area: Rect) {
+        let tags = self.state.get_all_tags();
+
+        let items: Vec<ListItem> = if tags.is_empty() {
+            vec![ListItem::new(Line::from("No tags yet".fg(muted())))]
+        } else {
+            tags.iter()
+                .enumerate()
+                .map(|(i, (tag, count))| {
+                    let label = format!("#{} ({})", tag, count);
+                    let mut item = ListItem::new(Line::from(label));
+                    if i == self.state.selected_index {
+                        item = item.bg(selection()).add_modifier(Modifier::BOLD);
+                    } else {
+                        item = item.fg(accent());
+                    }
+                    item
+                })
+                .collect()
+        };
+
+        let list = List::new(items)
+            .block(Block::default()
+                .title("TAG CLOUD")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(border())))
+            .style(theme());
+
+        frame.render_widget(list, area);
+    }
+
+    fn render_tag_cloud_narrow(&self, frame: &mut Frame, area: Rect) {
+        let tags = self.state.get_all_tags();
+
+        let items: Vec<ListItem> = if tags.is_empty() {
+            vec![ListItem::new(Line::from("No tags yet".fg(muted())))]
+        } else {
+            tags.iter()
+                .enumerate()
+                .map(|(i, (tag, count))| {
+                    let label = format!("#{} ({})", tag, count);
+                    let mut item = ListItem::new(Line::from(label));
+                    if i == self.state.selected_index {
+                        item = item.bg(selection()).add_modifier(Modifier::BOLD);
+                    } else {
+                        item = item.fg(accent());
+                    }
+                    item
+                })
+                .collect()
+        };
+
+        let list = List::new(items)
+            .block(Block::default()
+                .title("TAGS")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(border())))
+            .style(theme());
+
+        frame.render_widget(list, area);
     }
 
     fn render_status_bar(&self, frame: &mut Frame, area: Rect) {
         let filtered = self.state.sorted_filtered_todos();
         let status = format!(
-            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  e:edit  p:priority  n:new  d/D:delete  dd:instant  /:search  ::wq/:q!",
+            " Filter: {}  |  {}/{} items  |  j/k:↑↓  x:✓  e:edit  p:priority  n:new  d/D:delete  dd:instant  /:search  #:tags  t:tags  \\:clear  ::wq/:q!",
             self.state.filter.display_name(),
             self.state.selected_index + 1,
             filtered.len()
         );
-        let bar = Paragraph::new(status).style(theme().fg(MUTED));
+        let bar = Paragraph::new(status).style(theme().fg(muted()));
         frame.render_widget(bar, area);
+
+        // Show message if present (in the same status bar area, right-aligned)
+        if let Some(ref msg) = self.message {
+            let msg_widget = Paragraph::new(msg.as_str())
+                .style(theme().fg(accent()).add_modifier(Modifier::BOLD));
+            // Render message at right side of status bar
+            let msg_width = msg.len() as u16;
+            let msg_area = Rect::new(
+                area.width.saturating_sub(msg_width + 1),
+                area.y,
+                msg_width,
+                1,
+            );
+            frame.render_widget(msg_widget, msg_area);
+        }
     }
 
     fn render_search_input(&self, frame: &mut Frame, area: Rect) {
@@ -184,8 +261,8 @@ impl TuiApp {
             .block(Block::default()
                 .borders(Borders::ALL)
                 .title("Search")
-                .border_style(Style::default().fg(BORDER).bg(BACKGROUND))
-                .bg(BACKGROUND));
+                .border_style(Style::default().fg(border()).bg(background()))
+                .bg(background()));
         frame.render_widget(input, area);
     }
 
@@ -196,7 +273,7 @@ impl TuiApp {
         let content = if self.input_buffer.is_empty() {
             vec![Line::from(vec![
                 Span::raw("New: "),
-                Span::styled("type here...", Style::default().fg(MUTED)),
+                Span::styled("type here...", Style::default().fg(muted())),
             ])]
         } else {
             vec![Line::from(vec![
@@ -209,8 +286,8 @@ impl TuiApp {
             .block(Block::default()
                 .borders(Borders::ALL)
                 .title("New Todo (Enter to save, Esc to cancel)")
-                .border_style(Style::default().fg(BORDER).bg(BACKGROUND))
-                .bg(BACKGROUND));
+                .border_style(Style::default().fg(border()).bg(background()))
+                .bg(background()));
         frame.render_widget(input, area);
     }
 
@@ -221,7 +298,7 @@ impl TuiApp {
         let content = if self.input_buffer.is_empty() {
             vec![Line::from(vec![
                 Span::raw("Edit: "),
-                Span::styled("type here...", Style::default().fg(MUTED)),
+                Span::styled("type here...", Style::default().fg(muted())),
             ])]
         } else {
             vec![Line::from(vec![
@@ -234,8 +311,8 @@ impl TuiApp {
             .block(Block::default()
                 .borders(Borders::ALL)
                 .title("Edit Todo (Enter to save, Esc to cancel)")
-                .border_style(Style::default().fg(BORDER).bg(BACKGROUND))
-                .bg(BACKGROUND));
+                .border_style(Style::default().fg(border()).bg(background()))
+                .bg(background()));
         frame.render_widget(input, area);
     }
 
@@ -252,8 +329,8 @@ impl TuiApp {
             .block(Block::default()
                 .borders(Borders::ALL)
                 .title("Command (:wq/:q!)")
-                .border_style(Style::default().fg(ACCENT).bg(BACKGROUND))
-                .bg(BACKGROUND));
+                .border_style(Style::default().fg(accent()).bg(background()))
+                .bg(background()));
         frame.render_widget(input, area);
     }
 
@@ -275,12 +352,12 @@ impl TuiApp {
 
         let confirm_text = format!("Delete '{}'? (y/Enter=n)", title);
         let input = Paragraph::new(confirm_text)
-            .style(theme().fg(WARNING))
+            .style(theme().fg(warning()))
             .block(Block::default()
                 .borders(Borders::ALL)
                 .title("Confirm Delete")
-                .border_style(Style::default().fg(WARNING).bg(BACKGROUND))
-                .bg(BACKGROUND));
+                .border_style(Style::default().fg(warning()).bg(background()))
+                .bg(background()));
         frame.render_widget(input, area);
     }
 
@@ -319,7 +396,7 @@ q           : Quit
 
         let help = Paragraph::new(help_text.trim())
             .style(theme())
-            .block(Block::default().borders(Borders::ALL).title("Help (Esc to close)").bg(BACKGROUND));
+            .block(Block::default().borders(Borders::ALL).title("Help (Esc to close)").bg(background()));
 
         frame.render_widget(help, help_area);
     }
@@ -405,6 +482,9 @@ q           : Quit
                 self.state.view = ViewMode::Search;
                 self.input_buffer.clear();
             }
+            (KeyEvent { code: KeyCode::Char('\\'), .. }, ViewMode::List) => {
+                self.state.clear_filter();
+            }
             (KeyEvent { code: KeyCode::Char('a'), .. }, ViewMode::List) => {
                 self.state.set_filter(Filter::All);
             }
@@ -415,7 +495,8 @@ q           : Quit
                 self.state.set_filter(Filter::Active);
             }
             (KeyEvent { code: KeyCode::Char('t'), .. }, ViewMode::List) => {
-                self.message = Some("Use / to search by tag".to_string());
+                self.state.view = ViewMode::TagCloud;
+                self.state.selected_index = 0;
             }
             (KeyEvent { code: KeyCode::Char('?'), .. }, ViewMode::List) => {
                 self.state.view = ViewMode::Help;
@@ -443,6 +524,16 @@ q           : Quit
             // New todo mode keys
             (KeyEvent { code: KeyCode::Char(c), .. }, ViewMode::NewTodo) => {
                 self.input_buffer.push(*c);
+                // Show existing tags hint if user types #
+                if self.input_buffer.contains('#') {
+                    let tags = self.state.get_all_tags();
+                    if tags.is_empty() {
+                        self.message = Some("No tags yet. Create new: #tagname".to_string());
+                    } else {
+                        let tag_names: Vec<String> = tags.iter().map(|(name, _)| format!("#{}", name)).collect();
+                        self.message = Some(format!("Tags: {}", tag_names.join(", ")));
+                    }
+                }
             }
             (KeyEvent { code: KeyCode::Backspace, .. }, ViewMode::NewTodo) => {
                 self.input_buffer.pop();
@@ -509,6 +600,41 @@ q           : Quit
             // Help mode
             (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::Help) => {
                 self.state.view = ViewMode::List;
+            }
+
+            // TagCloud mode
+            (KeyEvent { code: KeyCode::Esc, .. }, ViewMode::TagCloud) => {
+                self.state.view = ViewMode::List;
+            }
+            (KeyEvent { code: KeyCode::Char('j'), .. }, ViewMode::TagCloud) | (KeyEvent { code: KeyCode::Down, .. }, ViewMode::TagCloud) => {
+                let tag_count = self.state.get_all_tags().len();
+                if self.state.selected_index < tag_count.saturating_sub(1) {
+                    self.state.selected_index += 1;
+                }
+            }
+            (KeyEvent { code: KeyCode::Char('k'), .. }, ViewMode::TagCloud) | (KeyEvent { code: KeyCode::Up, .. }, ViewMode::TagCloud) => {
+                if self.state.selected_index > 0 {
+                    self.state.selected_index -= 1;
+                }
+            }
+            (KeyEvent { code: KeyCode::Enter, .. }, ViewMode::TagCloud) => {
+                let tags = self.state.get_all_tags();
+                if let Some((tag, _)) = tags.get(self.state.selected_index) {
+                    self.state.set_filter(Filter::ByTag(tag.clone()));
+                }
+            }
+            (KeyEvent { code: KeyCode::Char('\\'), .. }, ViewMode::TagCloud) => {
+                self.state.clear_filter();
+                self.state.view = ViewMode::List;
+            }
+            (KeyEvent { code: KeyCode::Char('g'), .. }, ViewMode::TagCloud) => {
+                self.state.selected_index = 0;
+            }
+            (KeyEvent { code: KeyCode::Char('G'), .. }, ViewMode::TagCloud) => {
+                let tag_count = self.state.get_all_tags().len();
+                if tag_count > 0 {
+                    self.state.selected_index = tag_count - 1;
+                }
             }
 
             // PendingG: waiting for second 'g' (vim gg)
@@ -635,6 +761,23 @@ q           : Quit
                             .split(chunks[1]);
                         self.render_list_panel(f, main_chunks[0]);
                         self.render_detail_panel(f, main_chunks[1]);
+                    }
+                    ViewMode::TagCloud => {
+                        let width = f.area().width;
+                        if width < 80 {
+                            // Narrow terminal: show tags inline in list panel area
+                            self.render_tag_cloud_narrow(f, chunks[1]);
+                        } else {
+                            let main_chunks = Layout::default()
+                                .direction(Direction::Horizontal)
+                                .constraints([
+                                    Constraint::Percentage(40),
+                                    Constraint::Percentage(60),
+                                ])
+                                .split(chunks[1]);
+                            self.render_list_panel(f, main_chunks[0]);
+                            self.render_tag_cloud_panel(f, main_chunks[1]);
+                        }
                     }
                 }
 
@@ -768,7 +911,7 @@ fn highlight_matches(title: &str, query: &str) -> Vec<Span<'static>> {
         // Matched portion (highlighted with bold + accent color)
         spans.push(Span::styled(
             title[pos..pos + query.len()].to_string(),
-            Style::default().add_modifier(Modifier::BOLD).fg(ACCENT),
+            Style::default().add_modifier(Modifier::BOLD).fg(accent()),
         ));
         // After match
         if pos + query.len() < title.len() {
